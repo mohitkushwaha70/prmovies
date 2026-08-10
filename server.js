@@ -170,7 +170,7 @@ async function start() {
     const selfUrl = process.env.SELF_URL || `https://streamx-tnhr.onrender.com`;
     const pingInterval = parseInt(process.env.PING_INTERVAL || '600000', 10); // 10 min
     if (process.env.DISABLE_SELF_PING !== 'true') {
-      const http = require('http');
+      const http = selfUrl.startsWith('https:') ? require('https') : require('http');
       setInterval(() => {
         const req = http.get(selfUrl, (res) => {
           console.log(`[KeepAlive] ping ${selfUrl} -> ${res.statusCode}`);
