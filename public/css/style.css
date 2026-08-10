@@ -512,6 +512,8 @@ body:has(.admin-layout) .footer { display: none !important; }
 }
 
 @media (max-width: 768px) {
+  .navbar { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+  .navbar.nav-hidden { transform: translateY(-100%); }
   .nav-links { display: none; position: absolute; top: 70px; left: 0; right: 0; background: #0a0a0f; border-bottom: 1px solid #1a1a1a; padding: 16px 24px; flex-direction: column; gap: 8px; z-index: 999; }
   .nav-links.open { display: flex; }
   .nav-links a { padding: 10px 0; font-size: 1rem; }

@@ -6,6 +6,35 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
+  /* ===== AUTO-HIDE NAVBAR (YouTube-style, mobile only) ===== */
+  var navHideTimer = null;
+  var sxNavEnabled = window.matchMedia && window.matchMedia('(max-width: 768px)').matches;
+
+  function sxNavShow() {
+    if (!navbar || !sxNavEnabled) return;
+    navbar.classList.remove('nav-hidden');
+    clearTimeout(navHideTimer);
+    navHideTimer = setTimeout(sxNavHide, 3000);
+  }
+  function sxNavHide() {
+    if (!navbar || !sxNavEnabled) return;
+    var menu = document.getElementById('userMenu');
+    var links = document.getElementById('navLinks');
+    if (menu && menu.classList.contains('show')) return;
+    if (links && links.classList.contains('open')) return;
+    var ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    navbar.classList.add('nav-hidden');
+  }
+  window.sxNavShow = sxNavShow;
+  window.sxNavHide = sxNavHide;
+
+  if (sxNavEnabled && navbar) {
+    document.addEventListener('touchstart', sxNavShow, { passive: true });
+    document.addEventListener('mousedown', sxNavShow);
+    sxNavShow();
+  }
+
   var menu = document.getElementById('userMenu');
   var navUser = document.querySelector('.nav-user');
 
