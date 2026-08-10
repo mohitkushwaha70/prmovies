@@ -36,17 +36,7 @@ function toProxyUrl(url) {
 }
 
 router.get('/:type/:id', (req, res) => {
-  if (!req.session.user) {
-    req.session.error = 'Please sign in to watch content';
-    return res.redirect('/auth/login');
-  }
-
-  const isAdmin = req.session.user.role === 'admin';
-
-  if (!isAdmin && !req.session.user.plan_chosen) {
-    req.session.error = 'Please choose a plan to start watching';
-    return res.redirect('/auth/choose-plan');
-  }
+  const isAdmin = req.session.user ? req.session.user.role === 'admin' : false;
 
   const { type, id } = req.params;
   const itemId = parseInt(id);
@@ -57,7 +47,7 @@ router.get('/:type/:id', (req, res) => {
   if (!item && type) item = db.content.findByTmdbId(itemId, type);
   if (!item) return res.redirect('/');
 
-  if (!isAdmin && item.premium && req.session.user.plan !== 'premium') {
+  if (!isAdmin && item.premium && req.session.user && req.session.user.plan !== 'premium') {
     req.session.error = 'This is premium content. Upgrade to Premium to watch!';
     return res.redirect('/pricing');
   }

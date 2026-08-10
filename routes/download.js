@@ -13,19 +13,13 @@ function toProxyUrl(hfUrl) {
 router.get('/:type/:id', (req, res) => {
   const { type, id } = req.params;
   if (!['movie', 'series', 'anime'].includes(type)) return res.redirect('/');
-  if (!req.session.user) return res.redirect('/auth/login');
 
-  const isAdmin = req.session.user.role === 'admin';
-
-  if (!isAdmin && !req.session.user.plan_chosen) {
-    req.session.error = 'Please choose a plan to continue';
-    return res.redirect('/auth/choose-plan');
-  }
+  const isAdmin = req.session.user ? req.session.user.role === 'admin' : false;
 
   const item = db.content.findById(parseInt(id));
   if (!item) return res.redirect('/');
 
-  if (!isAdmin && item.premium && req.session.user.plan !== 'premium') {
+  if (!isAdmin && item.premium && req.session.user && req.session.user.plan !== 'premium') {
     req.session.error = 'This is premium content. Upgrade to Premium!';
     return res.redirect('/pricing');
   }

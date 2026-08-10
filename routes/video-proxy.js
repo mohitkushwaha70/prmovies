@@ -73,10 +73,6 @@ async function streamUpstream(cdnUrl, rangeHeader, req, res) {
 // Route: /stream/hf/{encodedFullUrl} — proxy from allowed HF repos only
 const ALLOWED_HF_HOSTS = ['huggingface.co', 'hf.co'];
 router.get('/hf/*', async (req, res) => {
-  if (!req.session || !req.session.user) {
-    return res.status(401).json({ error: 'Login required to stream' });
-  }
-
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || '';
   const hits = (clientHits.get(ip) || 0) + 1;
   clientHits.set(ip, hits);
@@ -105,10 +101,6 @@ router.get('/hf/*', async (req, res) => {
 
 // Route: /stream/{filePath} — proxy from our dataset only
 router.get('/*', async (req, res) => {
-  if (!req.session || !req.session.user) {
-    return res.status(401).json({ error: 'Login required to stream' });
-  }
-
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || '';
   const hits = (clientHits.get(ip) || 0) + 1;
   clientHits.set(ip, hits);
