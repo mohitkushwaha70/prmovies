@@ -185,12 +185,23 @@ function computeNextIds() {
 function nextId(key) { return _nextId[key]++; }
 
 function seedAdmin() {
-  if (mem.users.some(u => u.email === 'admin@streamx.com')) return;
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@streamx.com').toLowerCase();
   const adminPass = process.env.ADMIN_PASSWORD || 'mohit8287819409.0';
+  const existing = mem.users.find(u => u.email && u.email.toLowerCase() === adminEmail);
+  if (existing) {
+    // Keep stored admin password in sync with ADMIN_PASSWORD env (drives login)
+    const changed = bcrypt.compareSync(adminPass, existing.password) === false;
+    if (changed) {
+      existing.password = bcrypt.hashSync(adminPass, 10);
+      try { getMongo()?.syncUser(existing).catch(() => {}); } catch(e) {}
+      console.log('[DB] Updated admin password from env');
+    }
+    return;
+  }
   const hash = bcrypt.hashSync(adminPass, 10);
   const now = new Date().toISOString();
   const admin = {
-    id: nextId('users'), name: 'Admin', email: 'admin@streamx.com', password: hash,
+    id: nextId('users'), name: 'Admin', email: adminEmail, password: hash,
     google_id: '', role: 'admin', avatar: 'A', plan: 'premium', plan_chosen: 0,
     banned: 0, joined_at: now, last_active: now, watch_time: 0, devices: 1,
   };
