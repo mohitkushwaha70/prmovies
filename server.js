@@ -22,6 +22,8 @@ process.on('unhandledRejection', (err) => {
   process.exit(1);
 });
 
+const IS_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
+
 const db = require('./services/database');
 
 const app = express();
@@ -116,6 +118,20 @@ app.locals.displayTitle = function(title) {
 
 changeEmitter.setMaxListeners(100);
 
+if (IS_VERCEL) {
+  // Serverless can't hold SSE streams open (300s runtime timeout). Serve a
+  // bounded one-shot response; clients retry a few times then give up.
+  app.get('/events', (req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    res.write('data: {"type":"ok"}\n\n');
+    setTimeout(() => { try { res.end(); } catch(e) {} }, 1500);
+  });
+} else {
 app.get('/events', (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -134,6 +150,7 @@ app.get('/events', (req, res) => {
     changeEmitter.removeListener('change', onChange);
   });
 });
+}
 
 app.use('/', mainRoutes);
 app.use('/auth', authRoutes);
@@ -174,8 +191,6 @@ function ensureInit() {
   }
   return _initPromise;
 }
-
-const IS_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
 
 // Vercel: no listen, no keepalive; just export the app
 if (IS_VERCEL) {
