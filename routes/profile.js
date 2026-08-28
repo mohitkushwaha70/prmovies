@@ -2,20 +2,11 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
 const db = require('../services/database');
 const { avatars, categories } = require('../data/avatars');
 
-const uploadDir = path.join(__dirname, '..', 'public', 'uploads', 'avatars');
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: function(req, file, cb) { cb(null, uploadDir); },
-  filename: function(req, file, cb) {
-    var ext = path.extname(file.originalname) || '.jpg';
-    cb(null, 'avatar-' + req.session.user.id + '-' + Date.now() + ext);
-  }
-});
+// Vercel/serverless-compatible: use memory storage (read-only filesystem, no temp dir)
+const storage = multer.memoryStorage();
 
 const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
@@ -76,14 +67,11 @@ router.post('/avatar', (req, res) => {
     if (!req.file) return res.status(400).json({ success: false, error: 'No image provided.' });
 
     try {
-      var filePath = req.file.path;
-      var fileData = await fs.promises.readFile(filePath);
+      var fileData = req.file.buffer;
       var ext = path.extname(req.file.originalname).toLowerCase() || '.jpg';
       var mimeMap = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
       var mime = mimeMap[ext] || 'image/jpeg';
       var avatarUrl = 'data:' + mime + ';base64,' + fileData.toString('base64');
-
-      try { await fs.promises.unlink(filePath); } catch(e) {}
 
       var userId = req.session.user.id;
       db.users.update(userId, { avatar: avatarUrl });
