@@ -41,8 +41,15 @@ app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
 const SESSION_SECRET = process.env.SESSION_SECRET || process.env.session_secret || 'streamx_internal_secret_2026';
+const MongoStore = require('connect-mongo');
+const _Store = MongoStore.MongoStore || MongoStore;
+const MongoURL = process.env.MONGODB_URI || process.env.MONGO_URL || '';
+const sessionStore = MongoURL
+  ? _Store.create({ mongoUrl: MongoURL, collectionName: 'sessions', ttl: 86400 })
+  : new session.MemoryStore();
 app.use(session({
   secret: SESSION_SECRET,
+  store: sessionStore,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -63,6 +70,11 @@ app.use((req, res, next) => {
   delete req.session.success;
   delete req.session.error;
   next();
+});
+
+// Ensure DB is initialized before serving (important for Vercel first request)
+app.use((req, res, next) => {
+  ensureInit().then(() => next()).catch(next);
 });
 
 const mainRoutes = require('./routes/main');
@@ -149,58 +161,78 @@ app.use((err, req, res, next) => {
 
 // Content served from database only
 
-async function start() {
-  await db.init();
-  console.log('Database initialized');
-
-  function listen(port) {
-    const server = app.listen(port, '0.0.0.0', () => {
-      console.log(`streamX running on port ${port}`);
+// Lazy DB init guard — idempotent, safe to call on every import
+let _initPromise = null;
+function ensureInit() {
+  if (!_initPromise) {
+    _initPromise = db.init().then(() => {
+      console.log('Database initialized');
+    }).catch(err => {
+      console.error('DB init failed:', err.message);
+      _initPromise = null;
     });
-    server.on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.error(`Port ${port} already in use. Exiting.`);
-        process.exit(1);
-      } else {
-        console.error('Server error:', err.message);
-      }
-    });
-
-    // Self-ping keepalive — prevents Render free tier from sleeping
-    const selfUrl = process.env.SELF_URL || `https://streamx-tnhr.onrender.com`;
-    const pingInterval = parseInt(process.env.PING_INTERVAL || '600000', 10); // 10 min
-    if (process.env.DISABLE_SELF_PING !== 'true') {
-      const http = selfUrl.startsWith('https:') ? require('https') : require('http');
-      setInterval(() => {
-        const req = http.get(selfUrl, (res) => {
-          console.log(`[KeepAlive] ping ${selfUrl} -> ${res.statusCode}`);
-          res.resume();
-        });
-        req.on('error', (e) => console.error('[KeepAlive] ping failed:', e.message));
-        req.setTimeout(15000, () => { req.destroy(); console.error('[KeepAlive] ping timeout'); });
-      }, pingInterval);
-      console.log(`[KeepAlive] self-ping every ${pingInterval / 60000} min to ${selfUrl}`);
-    }
   }
-
-  listen(PORT);
-
-  // Graceful shutdown — flush DB to disk before exit
-  function shutdown() {
-    console.log('[Server] Shutting down, saving DB...');
-    try { db.saveNow(); } catch(e) {}
-    const mongo = db.getMongo ? db.getMongo() : null;
-    if (mongo && mongo.close) mongo.close().catch(() => {});
-    process.exit(0);
-  }
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
-  process.on('exit', () => { try { db.saveNow(); } catch(e) {} });
+  return _initPromise;
 }
 
-start().catch(err => {
-  console.error('Failed to start:', err);
-  process.exit(1);
-});
+const IS_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
+
+// Vercel: no listen, no keepalive; just export the app
+if (IS_VERCEL) {
+  // Warm the DB cache early so the first request isn't slow
+  ensureInit();
+} else {
+  async function start() {
+    await ensureInit();
+
+    function listen(port) {
+      const server = app.listen(port, '0.0.0.0', () => {
+        console.log(`streamX running on port ${port}`);
+      });
+      server.on('error', (err) => {
+        if (err.code === 'EADDRINUSE') {
+          console.error(`Port ${port} already in use. Exiting.`);
+          process.exit(1);
+        } else {
+          console.error('Server error:', err.message);
+        }
+      });
+
+      // Self-ping keepalive — only for Render (disabled on Vercel)
+      const selfUrl = process.env.SELF_URL || `https://streamx-tnhr.onrender.com`;
+      const pingInterval = parseInt(process.env.PING_INTERVAL || '600000', 10); // 10 min
+      if (process.env.DISABLE_SELF_PING !== 'true') {
+        const http = selfUrl.startsWith('https:') ? require('https') : require('http');
+        setInterval(() => {
+          const req = http.get(selfUrl, (res) => {
+            console.log(`[KeepAlive] ping ${selfUrl} -> ${res.statusCode}`);
+            res.resume();
+          });
+          req.on('error', (e) => console.error('[KeepAlive] ping failed:', e.message));
+          req.setTimeout(15000, () => { req.destroy(); console.error('[KeepAlive] ping timeout'); });
+        }, pingInterval);
+        console.log(`[KeepAlive] self-ping every ${pingInterval / 60000} min to ${selfUrl}`);
+      }
+    }
+
+    listen(PORT);
+
+    // Graceful shutdown — flush DB to disk before exit
+    function shutdown() {
+      console.log('[Server] Shutting down...');
+      try { db.saveNow(); } catch(e) {}
+      const mongo = db.getMongo ? db.getMongo() : null;
+      if (mongo && mongo.close) mongo.close().catch(() => {});
+      process.exit(0);
+    }
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
+  }
+
+  start().catch(err => {
+    console.error('Failed to start:', err);
+    process.exit(1);
+  });
+}
 
 module.exports = app;

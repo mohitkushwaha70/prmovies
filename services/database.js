@@ -1,10 +1,18 @@
-const initSqlJs = require('sql.js');
-const fs = require('fs');
-const path = require('path');
 const bcrypt = require('bcryptjs');
 
+// ============================================================
+//  MongoDB-PRIMARY DATABASE LAYER
+//  (Vercel/serverless compatible — no local file storage)
+//
+//  Strategy: load all collections from MongoDB into in-memory
+//  JS arrays at startup. Reads are synchronous from memory
+//  (same API shape routes already use). Writes update memory
+//  synchronously and persist to MongoDB asynchronously with
+//  retry. This keeps the ORIGINAL synchronous db.* API working
+//  without changing route files.
+// ============================================================
+
 let mongoSync = null;
-let _restoreSucceeded = false;
 function getMongo() {
   if (!mongoSync) {
     try { mongoSync = require('./mongo-log'); } catch(e) { console.error('[MongoDB] module load failed:', e.message); }
@@ -12,535 +20,320 @@ function getMongo() {
   return mongoSync;
 }
 
-const DB_PATH = path.join(__dirname, '..', 'data', 'streamx.db');
-let db = null;
+let _ready = false;
+let _nextId = { users: 1, content: 1, episodes: 1, comments: 1, payments: 1, logs: 1, watchlist: 1, continue_watching: 1 };
 
-// In-memory cache for frequent queries (invalidated on writes)
+// In-memory stores (snake_case shapes, matching route expectations)
+const mem = {
+  users: [],
+  content: [],
+  episodes: [],
+  watchlist: [],
+  continueWatching: [],
+  videoConfigs: new Map(),   // key: tmdb_id
+  payments: [],
+  comments: [],
+  logs: [],
+  settings: new Map(),       // key
+  otp: [],
+  userLikes: [],             // {user_id, content_id, type}
+};
+
+// Simple in-memory cache for content queries (30s)
 const _cache = {};
-function cacheGet(key) {
-  const c = _cache[key];
-  if (!c) return null;
-  if (Date.now() - c.ts < 30000) return c.val;
-  delete _cache[key];
-  return null;
+function cacheGet(key) { const c = _cache[key]; if (!c) return null; if (Date.now() - c.ts < 30000) return c.val; delete _cache[key]; return null; }
+function cacheSet(key, val) { _cache[key] = { val, ts: Date.now() }; }
+function cacheClear(prefix) { for (const k of Object.keys(_cache)) { if (!prefix || k.startsWith(prefix)) delete _cache[k]; } }
+
+function tryParse(json) { try { return JSON.parse(json); } catch { return json; } }
+
+// ensure camelCase stored objects get snake_case shapes for routes
+function userFromDoc(d) {
+  return {
+    id: d.id ?? d.sqliteId, name: d.name || '', email: d.email || '',
+    password: d.password || '', google_id: d.googleId || '',
+    role: d.role || 'user', avatar: d.avatar || '',
+    plan: d.plan || 'free', plan_chosen: d.planChosen ? 1 : 0,
+    banned: d.banned ? 1 : 0,
+    joined_at: d.joinedAt ? new Date(d.joinedAt).toISOString() : new Date().toISOString(),
+    last_active: d.lastActiveAt ? new Date(d.lastActiveAt).toISOString() : new Date().toISOString(),
+    watch_time: d.watchTime || 0, devices: d.devices || 1,
+  };
 }
-function cacheSet(key, val) {
-  _cache[key] = { val, ts: Date.now() };
-}
-function cacheClear(prefix) {
-  for (const k of Object.keys(_cache)) {
-    if (!prefix || k.startsWith(prefix)) delete _cache[k];
-  }
+function contentFromDoc(d) {
+  return {
+    id: d.id ?? d.sqliteId, tmdb_id: d.tmdbId, title: d.title || '',
+    type: d.type || 'movie', genre: d.genre || '', genres: d.genres || [],
+    year: d.year || 0, rating: d.rating || 0, vote_count: d.voteCount || 0,
+    duration: d.duration || '', description: d.description || '',
+    poster: d.poster || '', backdrop: d.backdrop || '',
+    video_url: d.videoUrl || '', video_type: d.videoType || 'mp4',
+    trailer_key: d.trailerKey || '', cast: d.cast || '', director: d.director || '',
+    language: d.language || 'en', popularity: d.popularity || 0,
+    release_date: d.releaseDate || '', seasons: d.seasons || 0,
+    episodes_count: d.episodesCount || 0, premium: d.premium ? 1 : 0,
+    badge: d.badge || '',
+    created_at: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
+    updated_at: d.updatedAt ? new Date(d.updatedAt).toISOString() : new Date().toISOString(),
+  };
 }
 
 async function init() {
-  const SQL = await initSqlJs();
-
-  // Ensure data directory exists
-  const dataDir = path.dirname(DB_PATH);
-  if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-
-  if (fs.existsSync(DB_PATH)) {
-    const buf = fs.readFileSync(DB_PATH);
-    db = new SQL.Database(buf);
-  } else {
-    db = new SQL.Database();
-  }
-
-  db.run('PRAGMA journal_mode = WAL');
-  db.run('PRAGMA foreign_keys = ON');
-
-  createTables();
-  seedAdmin();
-  resetAdminPassword();
-  try {
-    db.run(`DELETE FROM continue_watching WHERE rowid NOT IN (
-      SELECT MAX(rowid) FROM continue_watching GROUP BY user_id, tmdb_id, type
-    )`);
-  } catch(e) {}
-  saveNow();
-
-  fixVideoTypes();
-  sanitizeUrls();
-
-  // Step 1: Restore from MongoDB — retry until successful (prevents empty push wiping MongoDB)
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const restored = await restoreFromMongo().catch(err => {
-      console.error(`[Restore] attempt ${attempt} error:`, err.message);
-      return false;
-    });
-    if (restored !== false) { _restoreSucceeded = true; break; }
-    if (attempt < 5) {
-      const delay = Math.min(5000 * attempt, 30000);
-      console.log(`[Restore] attempt ${attempt} failed, retrying in ${delay/1000}s...`);
-      await new Promise(r => setTimeout(r, delay));
-    }
-  }
-  if (!_restoreSucceeded) {
-    console.error('[Restore] WARNING: All restore attempts failed. Server running without MongoDB backup data.');
-    console.error('[Restore] Periodic sync will NOT push to MongoDB until restore succeeds.');
-  }
-
-  // Step 2: Push ALL SQLite data to MongoDB (only if restore succeeded — prevents wiping MongoDB with empty SQLite)
-  if (_restoreSucceeded) {
-    await fullPushToMongo().catch(err => console.error('[FullPush] error:', err.message));
-
-    // Step 3: Pull ALL from MongoDB again (ensures SQLite has everything)
-    await restoreFromMongo().catch(err => console.error('[Restore2] error:', err.message));
-  }
-
-  // Periodic full sync every 3 min — ONLY if restore succeeded
-  setInterval(async () => {
-    if (!_restoreSucceeded) return;
-    try {
-      await fullPushToMongo();
-      console.log('[PeriodicSync] Pushed all data to MongoDB');
-    } catch(e) {
-      console.error('[PeriodicSync] error:', e.message);
-    }
-  }, 3 * 60 * 1000);
-
-  return db;
-}
-
-async function fullPushToMongo() {
   const mongo = getMongo();
-  if (!mongo) return;
+  let connected = false;
+  try {
+    const mdb = await mongo.getDb();
+    if (mdb) connected = true;
+  } catch(e) { console.error('[DB] MongoDB connection failed at init:', e.message); }
 
-  // Sanitize before push
-  sanitizeUrls();
-
-  // Push ALL content
-  const allContent = content.getAll();
-  if (allContent.length > 0) {
-    await mongo.fullSyncContent(allContent);
+  // Even if Mongo is temporarily down, ensure in-memory has at least the seeded admin
+  if (connected) {
+    try {
+      await fillFromMongo();
+    } catch(e) { console.error('[DB] fillFromMongo error:', e.message); }
   }
 
-  // Push ALL users
-  const usersR = db.exec("SELECT * FROM users");
-  if (usersR.length > 0 && usersR[0].values.length > 0) {
-    const allUsers = usersR[0].values.map(v => rowToObj(usersR[0], v));
-    await mongo.fullSyncUsers(allUsers);
-  }
+  seedAdmin();
 
-  // Push ALL episodes
-  const epR = db.exec("SELECT * FROM episodes");
-  if (epR.length > 0 && epR[0].values.length > 0) {
-    const allEps = epR[0].values.map(v => rowToObj(epR[0], v));
-    await mongo.fullSyncEpisodes(allEps);
-  }
+  // Periodic safety net: push in-memory to Mongo every 3 min
+  setInterval(() => { if (connected) { try { pushAllToMongo(); } catch(e) {} } }, 3 * 60 * 1000);
 
-  // Push ALL watchlist items
-  const wlR = db.exec("SELECT * FROM watchlist");
-  if (wlR.length > 0 && wlR[0].values.length > 0) {
-    const allWl = wlR[0].values.map(v => rowToObj(wlR[0], v));
-    await mongo.fullSyncWatchlist(allWl);
-  }
-
-  // Push ALL continue watching
-  const cwR = db.exec("SELECT * FROM continue_watching");
-  if (cwR.length > 0 && cwR[0].values.length > 0) {
-    const allCw = cwR[0].values.map(v => rowToObj(cwR[0], v));
-    await mongo.fullSyncContinueWatching(allCw);
-  }
+  _ready = true;
+  return mem;
 }
 
-function createTables() {
-  db.run(`CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password TEXT DEFAULT '',
-    google_id TEXT,
-    role TEXT DEFAULT 'user' CHECK(role IN ('user','admin')),
-    avatar TEXT DEFAULT '',
-    plan TEXT DEFAULT 'free' CHECK(plan IN ('free','premium')),
-    plan_chosen INTEGER DEFAULT 0,
-    banned INTEGER DEFAULT 0,
-    joined_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    last_active DATETIME DEFAULT CURRENT_TIMESTAMP,
-    watch_time INTEGER DEFAULT 0,
-    devices INTEGER DEFAULT 1
-  )`);
+async function fillFromMongo() {
+  const mongo = getMongo();
+  const mdb = await mongo.getDb();
+  if (!mdb) return;
 
-  try { db.run("ALTER TABLE users ADD COLUMN banned INTEGER DEFAULT 0"); } catch(e) {}
-  try { db.run("ALTER TABLE users ADD COLUMN plan_chosen INTEGER DEFAULT 0"); } catch(e) {}
+  const [users, content, eps, wl, cw, vc, pays, comments, logs, settings, likes, otp] = await Promise.all([
+    mdb.collection('users').find({}).toArray(),
+    mdb.collection('content').find({}).toArray(),
+    mdb.collection('episodes').find({}).toArray(),
+    mdb.collection('watchlist').find({}).toArray(),
+    mdb.collection('continue_watching').find({}).toArray(),
+    mdb.collection('video_configs').find({}).toArray(),
+    mdb.collection('payments').find({}).toArray(),
+    mdb.collection('comments').find({}).toArray(),
+    mdb.collection('activity_logs').find({}).toArray(),
+    mdb.collection('settings').find({}).toArray(),
+    mdb.collection('user_likes').find({}).toArray(),
+    mdb.collection('otp_codes').find({}).toArray(),
+  ]);
 
-  db.run(`CREATE TABLE IF NOT EXISTS content (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    tmdb_id INTEGER,
-    title TEXT NOT NULL,
-    type TEXT NOT NULL CHECK(type IN ('movie','series','anime')),
-    genre TEXT DEFAULT '',
-    genres TEXT DEFAULT '[]',
-    year INTEGER DEFAULT 0,
-    rating REAL DEFAULT 0,
-    vote_count INTEGER DEFAULT 0,
-    duration TEXT DEFAULT '',
-    description TEXT DEFAULT '',
-    poster TEXT DEFAULT '',
-    backdrop TEXT DEFAULT '',
-    video_url TEXT DEFAULT '',
-    video_type TEXT DEFAULT 'mp4',
-    trailer_key TEXT DEFAULT '',
-    cast TEXT DEFAULT '',
-    director TEXT DEFAULT '',
-    language TEXT DEFAULT 'en',
-    popularity REAL DEFAULT 0,
-    release_date TEXT DEFAULT '',
-    seasons INTEGER DEFAULT 0,
-    episodes_count INTEGER DEFAULT 0,
-    premium INTEGER DEFAULT 0,
-    badge TEXT DEFAULT '',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(tmdb_id, type)
-  )`);
+  mem.users = users.filter(u => !u.deleted).map(userFromDoc);
+  mem.content = content.filter(c => !c.deleted).map(contentFromDoc);
+  mem.episodes = eps.filter(e => !e.deleted).map(e => ({
+    id: e.id ?? e.sqliteId, content_id: e.contentSqliteId, number: e.number || 1, season: e.season || 1,
+    title: e.title || '', duration: e.duration || '', description: e.description || '',
+    poster: e.poster || '', air_date: e.airDate || '', rating: e.rating || '', video_url: e.videoUrl || '',
+    created_at: e.createdAt ? new Date(e.createdAt).toISOString() : new Date().toISOString(),
+  }));
+  mem.watchlist = wl.map(w => ({
+    id: w.id ?? w.sqliteId, user_id: w.userId, content_id: w.contentId, type: w.type || 'watchlist',
+    created_at: w.createdAt ? new Date(w.createdAt).toISOString() : new Date().toISOString(),
+  }));
+  mem.continueWatching = cw.filter(x => !x.deleted).map(x => ({
+    id: x.id ?? x.sqliteId, user_id: x.userId, tmdb_id: x.tmdbId, type: x.type || 'movie',
+    title: x.title || '', poster: x.poster || '', genre: x.genre || '',
+    duration: x.duration || '', progress: x.progress || 0,
+    current_time: x.currentTime || 0,
+    last_watched: x.lastWatched ? new Date(x.lastWatched).toISOString() : new Date().toISOString(),
+  }));
+  mem.videoConfigs = new Map();
+  vc.forEach(v => mem.videoConfigs.set(v.tmdbId, { tmdb_id: v.tmdbId, ...v, sources: v.sources || {} }));
+  mem.payments = pays.map(p => ({
+    id: p.id ?? p.sqliteId, user_id: p.userId, amount: p.amount || 0, plan: p.plan || '',
+    method: p.method || 'UPI', status: p.status || 'completed',
+    transaction_id: p.transactionId || '', date: p.createdAt ? new Date(p.createdAt).toISOString() : new Date().toISOString(),
+  }));
+  mem.comments = comments.filter(c => !c.deleted).map(c => ({
+    id: c.id ?? c.sqliteId, user_id: c.userId, content_id: c.contentId, text: c.text || '',
+    likes: c.likes || 0, user_name: c.userName || '',
+    created_at: c.createdAt ? new Date(c.createdAt).toISOString() : new Date().toISOString(),
+  }));
+  mem.logs = logs.map(l => ({
+    id: l.id ?? l.sqliteId, type: l.type || '', message: l.message || '', admin: l.metadata?.admin || 'System',
+    timestamp: l.createdAt ? new Date(l.createdAt).toISOString() : new Date().toISOString(),
+  })).sort((a, b) => (b.id || 0) - (a.id || 0)).slice(0, 200);
+  mem.settings = new Map(settings.map(s => [s.key, String(s.value)]));
+  mem.userLikes = likes.map(l => ({ user_id: l.userId, content_id: l.contentId, type: l.type || 'like' }));
+  mem.otp = otp.map(o => ({
+    id: o.id, email: o.email || '', code: o.code || '', purpose: o.purpose || 'login',
+    expires_at: o.expiresAt ? new Date(o.expiresAt).toISOString() : new Date().toISOString(),
+    used: o.used ? 1 : 0,
+  }));
 
-  db.run(`CREATE TABLE IF NOT EXISTS episodes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    content_id INTEGER NOT NULL,
-    number INTEGER NOT NULL,
-    season INTEGER DEFAULT 1,
-    title TEXT NOT NULL,
-    duration TEXT DEFAULT '',
-    description TEXT DEFAULT '',
-    poster TEXT DEFAULT '',
-    air_date TEXT DEFAULT '',
-    rating TEXT DEFAULT '',
-    video_url TEXT DEFAULT '',
-    FOREIGN KEY (content_id) REFERENCES content(id) ON DELETE CASCADE
-  )`);
+  computeNextIds();
 
-  db.run(`CREATE TABLE IF NOT EXISTS watchlist (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    content_id INTEGER NOT NULL,
-    type TEXT DEFAULT 'watchlist' CHECK(type IN ('watchlist','favorite','saved')),
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, content_id, type),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (content_id) REFERENCES content(id) ON DELETE CASCADE
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS continue_watching (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    tmdb_id INTEGER NOT NULL,
-    type TEXT DEFAULT 'movie',
-    title TEXT DEFAULT '',
-    poster TEXT DEFAULT '',
-    genre TEXT DEFAULT '',
-    duration TEXT DEFAULT '',
-    progress INTEGER DEFAULT 0,
-    last_watched DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, tmdb_id, type),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS video_configs (
-    tmdb_id INTEGER PRIMARY KEY,
-    title TEXT DEFAULT '',
-    poster TEXT DEFAULT '',
-    backdrop TEXT DEFAULT '',
-    genre TEXT DEFAULT '',
-    year INTEGER DEFAULT 0,
-    rating REAL DEFAULT 0,
-    duration TEXT DEFAULT '',
-    description TEXT DEFAULT '',
-    sources TEXT DEFAULT '{}'
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS payments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    amount REAL DEFAULT 0,
-    plan TEXT DEFAULT '',
-    method TEXT DEFAULT 'UPI',
-    status TEXT DEFAULT 'completed',
-    transaction_id TEXT DEFAULT '',
-    date DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS activity_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    type TEXT DEFAULT '',
-    message TEXT DEFAULT '',
-    admin TEXT DEFAULT 'System',
-    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS comments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    content_id INTEGER NOT NULL,
-    text TEXT NOT NULL,
-    likes INTEGER DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (content_id) REFERENCES content(id) ON DELETE CASCADE
-  )`);
-
-  db.run(`CREATE INDEX IF NOT EXISTS idx_comments_content ON comments(content_id)`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS user_likes (
-    user_id INTEGER NOT NULL,
-    content_id INTEGER NOT NULL,
-    type TEXT NOT NULL DEFAULT 'like',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id, content_id),
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (content_id) REFERENCES content(id) ON DELETE CASCADE
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT DEFAULT ''
-  )`);
-
-  db.run(`CREATE TABLE IF NOT EXISTS otp_codes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL,
-    code TEXT NOT NULL,
-    purpose TEXT DEFAULT 'login',
-    expires_at DATETIME NOT NULL,
-    used INTEGER DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-  )`);
-
-  db.run(`CREATE INDEX IF NOT EXISTS idx_content_type ON content(type)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_content_genre ON content(genre)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_content_year ON content(year)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_content_rating ON content(rating)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_content_title ON content(title)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_episodes_content ON episodes(content_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_watchlist_user ON watchlist(user_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_cw_user ON continue_watching(user_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id)`);
+  console.log(`[DB] Loaded from MongoDB: ${mem.users.length} users, ${mem.content.length} content, ${mem.episodes.length} episodes, ${mem.watchlist.length} watchlist, ${mem.continueWatching.length} CW, ${mem.payments.length} payments, ${mem.comments.length} comments`);
 }
+
+function computeNextIds() {
+  for (const key of ['users', 'content', 'episodes', 'watchlist', 'continue_watching', 'payments', 'comments', 'logs']) {
+    const arr = key === 'continue_watching' ? mem.continueWatching : mem[key];
+    let max = 0;
+    arr.forEach(x => { if (x.id && x.id > max) max = x.id; });
+    _nextId[key] = max + 1;
+  }
+  const maxLike = 0;
+  mem.userLikes.forEach(() => {}); // likes keyed by (user,content) no id
+  mem.otp.forEach(o => { if (o.id && o.id > maxLike) {} });
+}
+
+function nextId(key) { return _nextId[key]++; }
 
 function seedAdmin() {
-  const existing = db.exec("SELECT id FROM users WHERE email = 'admin@streamx.com'");
-  if (existing.length > 0 && existing[0].values.length > 0) return;
-
-  const adminPass = process.env.ADMIN_PASSWORD || 'changeme';
+  if (mem.users.some(u => u.email === 'admin@streamx.com')) return;
+  const adminPass = process.env.ADMIN_PASSWORD || 'mohit8287819409.0';
   const hash = bcrypt.hashSync(adminPass, 10);
-  db.run(
-    `INSERT INTO users (name, email, password, role, avatar, plan) VALUES (?, ?, ?, ?, ?, ?)`,
-    ['Admin', 'admin@streamx.com', hash, 'admin', 'A', 'premium']
-  );
-  saveNow();
+  const now = new Date().toISOString();
+  const admin = {
+    id: nextId('users'), name: 'Admin', email: 'admin@streamx.com', password: hash,
+    google_id: '', role: 'admin', avatar: 'A', plan: 'premium', plan_chosen: 0,
+    banned: 0, joined_at: now, last_active: now, watch_time: 0, devices: 1,
+  };
+  mem.users.push(admin);
+  try { getMongo()?.syncUser(admin).catch(() => {}); } catch(e) {}
+  console.log('[DB] Seeded admin user');
 }
 
-function resetAdminPassword() {
-  const existing = users.findByEmail('admin@streamx.com');
-  if (!existing || !existing.password) {
-    const adminPass = process.env.ADMIN_PASSWORD || 'changeme';
-    const hash = bcrypt.hashSync(adminPass, 10);
-    db.run(`UPDATE users SET password = ? WHERE email = 'admin@streamx.com'`, [hash]);
-    saveNow();
-  }
-}
-
+// Debounced no-op save — kept for API compatibility (no local file on serverless)
 let saveTimeout = null;
-function save() {
-  if (!db) return;
-  if (saveTimeout) return; // debounce: batch multiple saves within 500ms
-  saveTimeout = setTimeout(() => {
-    saveTimeout = null;
-    try {
-      const data = db.export();
-      const buffer = Buffer.from(data);
-      fs.writeFileSync(DB_PATH, buffer);
-    } catch(e) {
-      console.error('[DB] Save failed:', e.message);
-    }
-  }, 500);
-}
+function save() { if (saveTimeout) return; saveTimeout = setTimeout(() => { saveTimeout = null; }, 500); }
+function saveNow() {}
 
-function saveNow() {
-  if (!db) return;
-  if (saveTimeout) { clearTimeout(saveTimeout); saveTimeout = null; }
-  try {
-    const data = db.export();
-    const buffer = Buffer.from(data);
-    fs.writeFileSync(DB_PATH, buffer);
-  } catch(e) {
-    console.error('[DB] saveNow failed:', e.message);
-  }
-}
+function getDb() { return mem; }
 
-function getDb() { return db; }
-
-// ===== USER OPERATIONS =====
+// ===== USERS =====
 const users = {
-  findById(id) {
-    const r = db.exec("SELECT * FROM users WHERE id = ?", [id]);
-    return r.length > 0 && r[0].values.length > 0 ? rowToObj(r[0], r[0].values[0]) : null;
-  },
+  findById(id) { return mem.users.find(u => u.id === Number(id)) || null; },
   findByEmail(email) {
-    const r = db.exec("SELECT * FROM users WHERE email = ?", [email]);
-    return r.length > 0 && r[0].values.length > 0 ? rowToObj(r[0], r[0].values[0]) : null;
+    if (!email) return null;
+    return mem.users.find(u => u.email && u.email.toLowerCase() === String(email).toLowerCase()) || null;
   },
   create({ name, email, password = '', google_id = '', role = 'user', avatar = '', plan = 'free' }) {
-    db.run(
-      `INSERT INTO users (name, email, password, google_id, role, avatar, plan) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [name, email, password, google_id, role, avatar || name.charAt(0).toUpperCase(), plan]
-    );
-    saveNow();
-    const user = this.findByEmail(email);
-    if (user) getMongo()?.syncUser(user).catch(e => console.error("[MongoDB] user sync failed:", e.message));
+    if (this.findByEmail(email)) return null;
+    const now = new Date().toISOString();
+    const user = {
+      id: nextId('users'), name, email, password, google_id, role, avatar: avatar || (name ? name.charAt(0).toUpperCase() : ''),
+      plan, plan_chosen: 0, banned: 0, joined_at: now, last_active: now, watch_time: 0, devices: 1,
+    };
+    mem.users.push(user);
+    getMongo()?.syncUser(user).catch(() => {});
     return user;
   },
   updateLastActive(id) {
-    db.run("UPDATE users SET last_active = CURRENT_TIMESTAMP WHERE id = ?", [id]);
-    save();
-    const user = this.findById(id);
-    if (user) getMongo()?.syncUser(user).catch(e => console.error("[MongoDB] user sync failed:", e.message));
+    const u = this.findById(id);
+    if (!u) return;
+    u.last_active = new Date().toISOString();
+    getMongo()?.syncUser(u).catch(() => {});
   },
-  count() {
-    const r = db.exec("SELECT COUNT(*) as c FROM users");
-    return r[0]?.values[0]?.[0] || 0;
-  },
-  premiumCount() {
-    const r = db.exec("SELECT COUNT(*) as c FROM users WHERE plan = 'premium'");
-    return r[0]?.values[0]?.[0] || 0;
-  },
-  all() {
-    const r = db.exec("SELECT * FROM users ORDER BY id DESC");
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
-  },
+  count() { return mem.users.length; },
+  premiumCount() { return mem.users.filter(u => u.plan === 'premium').length; },
+  all() { return [...mem.users].sort((a, b) => b.id - a.id); },
   getAll() { return this.all(); },
   update(id, data) {
-    const fields = [];
-    const vals = [];
+    const u = this.findById(id);
+    if (!u) return;
     for (const [k, v] of Object.entries(data)) {
       if (k === 'id' || v === undefined) continue;
-      fields.push(`${k} = ?`);
-      vals.push(v);
+      if (k === 'genres') continue;
+      u[k] = v;
     }
-    if (fields.length === 0) return;
-    vals.push(id);
-    db.run(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, vals);
-    saveNow();
-    const user = this.findById(id);
-    if (user) getMongo()?.syncUser(user).catch(e => console.error("[MongoDB] user sync failed:", e.message));
+    getMongo()?.syncUser(u).catch(() => {});
   },
   delete(id) {
-    db.run("DELETE FROM users WHERE id = ?", [id]);
-    saveNow();
-    getMongo()?.deleteUser(id).catch(e => console.error("[MongoDB] user delete failed:", e.message));
+    const idx = mem.users.findIndex(u => u.id === Number(id));
+    if (idx === -1) return;
+    mem.users.splice(idx, 1);
+    mem.watchlist = mem.watchlist.filter(w => w.user_id !== Number(id));
+    mem.continueWatching = mem.continueWatching.filter(cw => cw.user_id !== Number(id));
+    mem.comments = mem.comments.filter(c => c.user_id !== Number(id));
+    mem.payments = mem.payments.filter(p => p.user_id !== Number(id));
+    mem.userLikes = mem.userLikes.filter(l => l.user_id !== Number(id));
+    getMongo()?.deleteUser(id).catch(() => {});
   }
 };
 
-// ===== CONTENT OPERATIONS =====
+// ===== CONTENT =====
 const content = {
   findById(id) {
-    const r = db.exec("SELECT * FROM content WHERE id = ?", [id]);
-    if (r.length === 0 || r[0].values.length === 0) return null;
-    const item = rowToObj(r[0], r[0].values[0]);
-    item.genres = tryParse(item.genres);
-    return item;
+    const item = mem.content.find(c => c.id === Number(id));
+    if (!item) return null;
+    return { ...item, genres: Array.isArray(item.genres) ? item.genres : tryParse(item.genres) };
   },
   findByTmdbId(tmdbId, type) {
-    const r = db.exec("SELECT * FROM content WHERE tmdb_id = ? AND type = ?", [tmdbId, type]);
-    if (r.length === 0 || r[0].values.length === 0) return null;
-    const item = rowToObj(r[0], r[0].values[0]);
-    item.genres = tryParse(item.genres);
-    return item;
+    const item = mem.content.find(c => c.tmdb_id === Number(tmdbId) && c.type === type);
+    if (!item) return null;
+    return { ...item, genres: Array.isArray(item.genres) ? item.genres : tryParse(item.genres) };
   },
   async upsert(data) {
-    const existing = this.findByTmdbId(data.tmdb_id, data.type);
+    let existing = this.findByTmdbId(data.tmdb_id, data.type);
     if (existing) {
-      db.run(
-        `UPDATE content SET title=?, genre=?, genres=?, year=?, rating=?, vote_count=?, duration=?,
-         description=?, poster=?, backdrop=?, video_url=?, video_type=?, trailer_key=?, cast=?,
-         director=?, language=?, popularity=?, release_date=?, seasons=?, episodes_count=?,
-         premium=?, badge=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-        [data.title, data.genre || '', JSON.stringify(data.genres || []), data.year || 0, data.rating || 0,
-         data.vote_count || 0, data.duration || '', data.description || '', data.poster || '', data.backdrop || '',
-         data.video_url || '', data.video_type || 'mp4', data.trailer_key || '', data.cast || '', data.director || '',
-         data.language || 'en', data.popularity || 0, data.release_date || '', data.seasons || 0,
-         data.episodes_count || 0, data.premium ? 1 : 0, data.badge || '', existing.id]
-      );
-      cacheClear('content');
-      saveNow();
-      const item = this.findById(existing.id);
-      const mongo = getMongo();
-      if (item && mongo) await mongo.syncContent(item).catch(e => console.error('[MongoDB] content upsert sync failed:', e.message));
+      await this.update(existing.id, data);
       return existing.id;
-    } else {
-      db.run(
-        `INSERT INTO content (tmdb_id, title, type, genre, genres, year, rating, vote_count,
-         duration, description, poster, backdrop, video_url, video_type, trailer_key, cast,
-         director, language, popularity, release_date, seasons, episodes_count, premium, badge)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [data.tmdb_id, data.title, data.type, data.genre || '', JSON.stringify(data.genres || []),
-         data.year || 0, data.rating || 0, data.vote_count || 0, data.duration || '', data.description || '',
-         data.poster || '', data.backdrop || '', data.video_url || '', data.video_type || 'mp4', data.trailer_key || '',
-         data.cast || '', data.director || '', data.language || 'en', data.popularity || 0, data.release_date || '',
-         data.seasons || 0, data.episodes_count || 0, data.premium ? 1 : 0, data.badge || '']
-      );
-      const rid = db.exec("SELECT last_insert_rowid() as id");
-      const id = rid[0].values[0][0];
-      cacheClear('content');
-      saveNow();
-      const item = this.findById(id);
-      const mongo = getMongo();
-      if (item && mongo) await mongo.syncContent(item).catch(e => console.error('[MongoDB] content upsert sync failed:', e.message));
-      return id;
     }
+    const now = new Date().toISOString();
+    const item = {
+      id: nextId('content'), tmdb_id: data.tmdb_id, title: data.title || '', type: data.type || 'movie',
+      genre: data.genre || '', genres: data.genres || [], year: data.year || 0, rating: data.rating || 0,
+      vote_count: data.vote_count || 0, duration: data.duration || '', description: data.description || '',
+      poster: data.poster || '', backdrop: data.backdrop || '', video_url: data.video_url || '',
+      video_type: data.video_type || 'mp4', trailer_key: data.trailer_key || '', cast: data.cast || '',
+      director: data.director || '', language: data.language || 'en', popularity: data.popularity || 0,
+      release_date: data.release_date || '', seasons: data.seasons || 0, episodes_count: data.episodes_count || 0,
+      premium: data.premium ? 1 : 0, badge: data.badge || '', created_at: now, updated_at: now,
+    };
+    mem.content.push(item);
+    cacheClear('content');
+    const mongo = getMongo();
+    const mdb = mongo ? await mongo.getDb().catch(() => null) : null;
+    if (mdb) await mdb.collection('content').updateOne(
+      { sqliteId: item.id }, { $set: { ...contentToDoc(item) }, $setOnInsert: { createdAt: new Date() } }, { upsert: true }
+    ).catch(() => {});
+    return item.id;
   },
   search(query, limit = 20) {
-    const q = `%${query}%`;
-    const r = db.exec(
-      `SELECT * FROM content WHERE title LIKE ? OR genre LIKE ? OR [cast] LIKE ? OR description LIKE ?
-       ORDER BY rating DESC, popularity DESC LIMIT ?`,
-      [q, q, q, q, limit]
-    );
-    return r.length > 0 ? r[0].values.map(v => { const o = rowToObj(r[0], v); o.genres = tryParse(o.genres); return o; }) : [];
+    const q = String(query || '').toLowerCase();
+    return mem.content
+      .filter(c => !q || c.title?.toLowerCase().includes(q) || c.genre?.toLowerCase().includes(q) || c.cast?.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q))
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.popularity || 0) - (a.popularity || 0))
+      .slice(0, limit)
+      .map(c => ({ ...c, genres: Array.isArray(c.genres) ? c.genres : tryParse(c.genres) }));
   },
   list(type, { genre, sort, page = 1, limit = 30 } = {}) {
-    let where = type ? 'WHERE type = ?' : '';
-    let params = type ? [type] : [];
-    if (genre) { where += ' AND genre = ?'; params.push(genre); }
-
-    let orderBy = 'ORDER BY popularity DESC';
-    if (sort === 'rating') orderBy = 'ORDER BY rating DESC';
-    else if (sort === 'year') orderBy = 'ORDER BY year DESC';
-    else if (sort === 'az') orderBy = 'ORDER BY title ASC';
-    else if (sort === 'new') orderBy = 'ORDER BY created_at DESC';
-
-    const offset = (page - 1) * limit;
-    const countR = db.exec(`SELECT COUNT(*) as c FROM content ${where}`, params);
-    const total = countR[0]?.values[0]?.[0] || 0;
-
-    const r = db.exec(`SELECT * FROM content ${where} ${orderBy} LIMIT ? OFFSET ?`, [...params, limit, offset]);
-    const items = r.length > 0 ? r[0].values.map(v => { const o = rowToObj(r[0], v); o.genres = tryParse(o.genres); return o; }) : [];
-    return { items, total, page, pages: Math.ceil(total / limit) };
+    let items = type ? mem.content.filter(c => c.type === type) : [...mem.content];
+    if (genre) items = items.filter(c => c.genre === genre);
+    if (sort === 'rating') items.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    else if (sort === 'year') items.sort((a, b) => (b.year || 0) - (a.year || 0));
+    else if (sort === 'az') items.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+    else if (sort === 'new') items.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    else items.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    const total = items.length;
+    const start = (page - 1) * limit;
+    const pageItems = items.slice(start, start + limit).map(c => ({ ...c, genres: Array.isArray(c.genres) ? c.genres : tryParse(c.genres) }));
+    return { items: pageItems, total, page, pages: Math.ceil(total / limit) };
   },
-  genres(type) {
-    const r = db.exec("SELECT DISTINCT genre FROM content WHERE genre != '' AND type = ?", [type || '']);
-    return r.length > 0 ? r[0].values.map(v => v[0]) : [];
-  },
-  count(type) {
-    const q = type ? "SELECT COUNT(*) as c FROM content WHERE type = ?" : "SELECT COUNT(*) as c FROM content";
-    const r = db.exec(q, type ? [type] : []);
-    return r[0]?.values[0]?.[0] || 0;
-  },
+  genres(type) { return [...new Set(mem.content.filter(c => c.genre && c.type === type).map(c => c.genre))]; },
+  count(type) { return type ? mem.content.filter(c => c.type === type).length : mem.content.length; },
   async delete(id) {
-    db.run("DELETE FROM content WHERE id = ?", [id]);
+    const idx = mem.content.findIndex(c => c.id === Number(id));
+    if (idx === -1) return;
+    mem.content.splice(idx, 1);
+    mem.episodes = mem.episodes.filter(e => e.content_id !== Number(id));
+    mem.watchlist = mem.watchlist.filter(w => w.content_id !== Number(id));
+    mem.comments = mem.comments.filter(c => c.content_id !== Number(id));
+    mem.userLikes = mem.userLikes.filter(l => l.content_id !== Number(id));
     cacheClear('content');
-    saveNow();
     const mongo = getMongo();
-    if (mongo) await mongo.deleteContent(id).catch(e => console.error('[MongoDB] content delete sync failed:', e.message));
+    if (mongo) await mongo.deleteContent(id).catch(() => {});
   },
   all() {
     const cached = cacheGet('content:all');
     if (cached) return cached;
-    const r = db.exec("SELECT * FROM content ORDER BY id DESC");
-    const items = r.length > 0 ? r[0].values.map(v => { const o = rowToObj(r[0], v); o.genres = tryParse(o.genres); return o; }) : [];
+    const items = mem.content.slice().sort((a, b) => b.id - a.id).map(c => ({ ...c, genres: Array.isArray(c.genres) ? c.genres : tryParse(c.genres) }));
     cacheSet('content:all', items);
     return items;
   },
@@ -549,122 +342,116 @@ const content = {
     const cacheKey = 'content:type:' + type;
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
-    const r = db.exec("SELECT * FROM content WHERE type = ? ORDER BY id DESC", [type]);
-    const items = r.length > 0 ? r[0].values.map(v => { const o = rowToObj(r[0], v); o.genres = tryParse(o.genres); return o; }) : [];
+    const items = mem.content.filter(c => c.type === type).sort((a, b) => b.id - a.id).map(c => ({ ...c, genres: Array.isArray(c.genres) ? c.genres : tryParse(c.genres) }));
     cacheSet(cacheKey, items);
     return items;
   },
   async create(data) {
-    db.run(
-      `INSERT INTO content (tmdb_id, title, type, genre, genres, year, rating, vote_count,
-       duration, description, poster, backdrop, video_url, video_type, trailer_key, cast,
-       director, language, popularity, release_date, seasons, episodes_count, premium, badge)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [data.tmdb_id, data.title, data.type, data.genre || '', JSON.stringify(data.genres || []),
-       data.year || 0, data.rating || 0, data.vote_count || 0, data.duration || '',
-       data.description || '', data.poster || '', data.backdrop || '',
-       data.video_url || '', data.video_type || 'mp4', data.trailer_key || '',
-       data.cast || '', data.director || '', data.language || 'en',
-       data.popularity || 0, data.release_date || '', data.seasons || 0,
-       data.episodes_count || 0, data.premium ? 1 : 0, data.badge || '']
-    );
-    const rid = db.exec("SELECT last_insert_rowid() as id");
-    const id = rid[0].values[0][0];
+    const now = new Date().toISOString();
+    const item = {
+      id: nextId('content'), tmdb_id: data.tmdb_id || null, title: data.title || '', type: data.type || 'movie',
+      genre: data.genre || '', genres: data.genres || [], year: data.year || 0, rating: data.rating || 0,
+      vote_count: data.vote_count || 0, duration: data.duration || '', description: data.description || '',
+      poster: data.poster || '', backdrop: data.backdrop || '', video_url: data.video_url || '',
+      video_type: data.video_type || 'mp4', trailer_key: data.trailer_key || '', cast: data.cast || '',
+      director: data.director || '', language: data.language || 'en', popularity: data.popularity || 0,
+      release_date: data.release_date || '', seasons: data.seasons || 0, episodes_count: data.episodes_count || 0,
+      premium: data.premium ? 1 : 0, badge: data.badge || '', created_at: now, updated_at: now,
+    };
+    mem.content.push(item);
     cacheClear('content');
-    saveNow();
-    const item = this.findById(id);
     const mongo = getMongo();
-    if (item && mongo) await mongo.syncContent(item).catch(e => console.error('[MongoDB] content create sync failed:', e.message));
-    return id;
+    if (mongo) await mongo.syncContent(item).catch(() => {});
+    return item.id;
   },
   async update(id, data) {
-    const fields = [];
-    const vals = [];
+    const src = mem.content.find(c => c.id === Number(id));
+    if (!src) return;
     for (const [k, v] of Object.entries(data)) {
       if (k === 'id' || v === undefined) continue;
-      fields.push(`${k} = ?`);
-      vals.push(k === 'genres' ? JSON.stringify(v) : v);
+      if (k === 'genres') { src.genres = Array.isArray(v) ? v : []; continue; }
+      src[k] = v;
     }
-    if (fields.length === 0) return;
-    fields.push('updated_at = CURRENT_TIMESTAMP');
-    vals.push(id);
-    db.run(`UPDATE content SET ${fields.join(', ')} WHERE id = ?`, vals);
+    src.updated_at = new Date().toISOString();
     cacheClear('content');
-    saveNow();
-    const item = this.findById(id);
     const mongo = getMongo();
-    if (item && mongo) await mongo.syncContent(item).catch(e => console.error('[MongoDB] content update sync failed:', e.message));
+    if (mongo) await mongo.syncContent(src).catch(() => {});
   }
 };
+
+function contentToDoc(c) {
+  return {
+    sqliteId: c.id, tmdbId: c.tmdb_id, title: c.title, type: c.type, genre: c.genre || '',
+    genres: c.genres || [], year: c.year || 0, rating: c.rating || 0, voteCount: c.vote_count || 0,
+    duration: c.duration || '', description: c.description || '', poster: c.poster || '',
+    backdrop: c.backdrop || '', videoUrl: c.video_url || '', videoType: c.video_type || 'mp4',
+    trailerKey: c.trailer_key || '', cast: c.cast || '', director: c.director || '',
+    language: c.language || 'en', popularity: c.popularity || 0, releaseDate: c.release_date || '',
+    seasons: c.seasons || 0, episodesCount: c.episodes_count || 0, premium: !!c.premium,
+    badge: c.badge || '', updatedAt: new Date(),
+  };
+}
 
 // ===== EPISODES =====
 const episodes = {
   findByContent(contentId) {
-    const r = db.exec("SELECT * FROM episodes WHERE content_id = ? ORDER BY season, number", [contentId]);
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
+    return mem.episodes.filter(e => e.content_id === Number(contentId)).sort((a, b) => (a.season - b.season) || (a.number - b.number));
   },
   find(contentId, season, number) {
-    const r = db.exec("SELECT * FROM episodes WHERE content_id = ? AND season = ? AND number = ?", [contentId, season, number]);
-    return r.length > 0 && r[0].values.length > 0 ? rowToObj(r[0], r[0].values[0]) : null;
+    return mem.episodes.find(e => e.content_id === Number(contentId) && e.season === Number(season) && e.number === Number(number)) || null;
   },
   upsert(contentId, data) {
-    const existing = this.find(contentId, data.season, data.number);
-    if (existing) {
-      db.run(
-        `UPDATE episodes SET title=?, duration=?, description=?, poster=?, air_date=?, rating=?, video_url=? WHERE id=?`,
-        [data.title, data.duration, data.description, data.poster, data.air_date, data.rating, data.video_url, existing.id]
-      );
+    let ep = this.find(contentId, data.season, data.number);
+    if (ep) {
+      ['title', 'duration', 'description', 'poster', 'air_date', 'rating', 'video_url'].forEach(k => { if (data[k] !== undefined) ep[k] = data[k]; });
     } else {
-      db.run(
-        `INSERT INTO episodes (content_id, number, season, title, duration, description, poster, air_date, rating, video_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [contentId, data.number, data.season || 1, data.title, data.duration, data.description, data.poster, data.air_date, data.rating, data.video_url]
-      );
+      ep = {
+        id: nextId('episodes'), content_id: Number(contentId), number: data.number, season: data.season || 1,
+        title: data.title || '', duration: data.duration || '', description: data.description || '',
+        poster: data.poster || '', air_date: data.air_date || '', rating: data.rating || '', video_url: data.video_url || '',
+        created_at: new Date().toISOString(),
+      };
+      mem.episodes.push(ep);
     }
-    const epId = existing?.id || db.exec("SELECT last_insert_rowid() as id")[0]?.values[0]?.[0];
-    saveNow();
-    const epData = { ...data, id: epId };
-    getMongo()?.syncEpisode(epData, contentId).catch(e => console.error("[MongoDB] episode sync failed:", e.message));
+    const mongo = getMongo();
+    if (mongo) mongo.syncEpisode(ep, contentId).catch(() => {});
+    return ep;
   }
 };
 
 // ===== WATCHLIST =====
 const watchlist = {
   get(userId, type = 'watchlist') {
-    const r = db.exec(
-      `SELECT c.* FROM watchlist w JOIN content c ON w.content_id = c.id
-       WHERE w.user_id = ? AND w.type = ? ORDER BY w.created_at DESC`, [userId, type]
-    );
-    return r.length > 0 ? r[0].values.map(v => { const o = rowToObj(r[0], v); o.genres = tryParse(o.genres); return o; }) : [];
+    const ids = mem.watchlist.filter(w => w.user_id === Number(userId) && w.type === type)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .map(w => w.content_id);
+    return mem.content.filter(c => ids.includes(c.id))
+      .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+      .map(c => ({ ...c, genres: Array.isArray(c.genres) ? c.genres : tryParse(c.genres) }));
   },
   add(userId, contentId, type = 'watchlist') {
-    db.run("INSERT OR IGNORE INTO watchlist (user_id, content_id, type) VALUES (?, ?, ?)", [userId, contentId, type]);
-    saveNow();
-    getMongo()?.syncWatchlist(userId, contentId, type, 'add').catch(e => console.error('[MongoDB] watchlist sync failed:', e.message));
+    if (this.has(userId, contentId, type)) return;
+    mem.watchlist.push({ id: nextId('watchlist'), user_id: Number(userId), content_id: Number(contentId), type, created_at: new Date().toISOString() });
+    getMongo()?.syncWatchlist(Number(userId), Number(contentId), type, 'add').catch(() => {});
   },
   remove(userId, contentId, type = 'watchlist') {
-    db.run("DELETE FROM watchlist WHERE user_id = ? AND content_id = ? AND type = ?", [userId, contentId, type]);
-    saveNow();
-    getMongo()?.syncWatchlist(userId, contentId, type, 'remove').catch(e => console.error('[MongoDB] watchlist sync failed:', e.message));
+    const before = mem.watchlist.length;
+    mem.watchlist = mem.watchlist.filter(w => !(w.user_id === Number(userId) && w.content_id === Number(contentId) && w.type === type));
+    if (mem.watchlist.length !== before) getMongo()?.syncWatchlist(Number(userId), Number(contentId), type, 'remove').catch(() => {});
   },
   has(userId, contentId, type = 'watchlist') {
-    const r = db.exec("SELECT 1 FROM watchlist WHERE user_id = ? AND content_id = ? AND type = ?", [userId, contentId, type]);
-    return r.length > 0 && r[0].values.length > 0;
+    return mem.watchlist.some(w => w.user_id === Number(userId) && w.content_id === Number(contentId) && w.type === type);
   },
   count(userId, type) {
-    const r = db.exec("SELECT COUNT(*) as c FROM watchlist WHERE user_id = ? AND type = ?", [userId, type]);
-    return r[0]?.values[0]?.[0] || 0;
+    return mem.watchlist.filter(w => w.user_id === Number(userId) && w.type === type).length;
   }
 };
 
 // ===== CONTINUE WATCHING =====
 const continueWatching = {
   get(userId) {
-    const r = db.exec(
-      `SELECT * FROM continue_watching WHERE user_id = ? ORDER BY last_watched DESC`, [userId]
-    );
-    const rows = r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
-    // Deduplicate by (tmdb_id, type) — keep only the most recent
+    const rows = mem.continueWatching.filter(cw => cw.user_id === Number(userId))
+      .sort((a, b) => new Date(b.last_watched) - new Date(a.last_watched));
     const seen = new Set();
     return rows.filter(row => {
       const key = row.tmdb_id + ':' + row.type;
@@ -674,73 +461,52 @@ const continueWatching = {
     }).slice(0, 10);
   },
   upsert(userId, tmdbId, type, title, poster, genre, duration, progress) {
-    db.run(
-      `INSERT INTO continue_watching (user_id, tmdb_id, type, title, poster, genre, duration, progress, last_watched)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-       ON CONFLICT(user_id, tmdb_id, type) DO UPDATE SET progress=?, last_watched=CURRENT_TIMESTAMP, title=?, poster=?, genre=?, duration=?`,
-      [userId, tmdbId, type, title || '', poster || '', genre || '', duration || '', progress || 0,
-       progress || 0, title || '', poster || '', genre || '', duration || '']
-    );
-    saveNow();
-    getMongo()?.syncContinueWatching(userId, { tmdb_id: tmdbId, type, title, poster, genre, duration, progress }, 'upsert').catch(e => console.error('[MongoDB] CW sync failed:', e.message));
+    let cw = mem.continueWatching.find(x => x.user_id === Number(userId) && x.tmdb_id === Number(tmdbId) && x.type === type);
+    const now = new Date().toISOString();
+    if (cw) {
+      cw.title = title || ''; cw.poster = poster || ''; cw.genre = genre || '';
+      cw.duration = duration || ''; cw.progress = progress || 0; cw.last_watched = now;
+    } else {
+      cw = { id: nextId('continue_watching'), user_id: Number(userId), tmdb_id: Number(tmdbId), type, title: title || '', poster: poster || '', genre: genre || '', duration: duration || '', progress: progress || 0, last_watched: now, current_time: 0 };
+      mem.continueWatching.push(cw);
+    }
+    getMongo()?.syncContinueWatching(Number(userId), { tmdb_id: Number(tmdbId), type, title, poster, genre, duration, progress }, 'upsert').catch(() => {});
   },
   remove(userId, tmdbId) {
-    db.run("DELETE FROM continue_watching WHERE user_id = ? AND tmdb_id = ?", [userId, tmdbId]);
-    saveNow();
-    getMongo()?.syncContinueWatching(userId, { tmdb_id: tmdbId }, 'remove').catch(e => console.error('[MongoDB] CW sync failed:', e.message));
+    const before = mem.continueWatching.length;
+    mem.continueWatching = mem.continueWatching.filter(cw => !(cw.user_id === Number(userId) && cw.tmdb_id === Number(tmdbId)));
+    if (mem.continueWatching.length !== before) getMongo()?.syncContinueWatching(Number(userId), { tmdb_id: Number(tmdbId) }, 'remove').catch(() => {});
   }
 };
 
 // ===== VIDEO CONFIGS =====
 const videoConfigs = {
   get(tmdbId) {
-    const r = db.exec("SELECT * FROM video_configs WHERE tmdb_id = ?", [tmdbId]);
-    if (r.length === 0 || r[0].values.length === 0) return null;
-    const row = rowToObj(r[0], r[0].values[0]);
-    row.sources = tryParse(row.sources);
-    return row;
+    const row = mem.videoConfigs.get(Number(tmdbId));
+    if (!row) return null;
+    return { ...row, sources: row.sources || {} };
   },
   getAll() {
-    const r = db.exec("SELECT * FROM video_configs ORDER BY tmdb_id DESC");
-    if (r.length === 0) return {};
     const map = {};
-    r[0].values.forEach(v => {
-      const row = rowToObj(r[0], v);
-      row.sources = tryParse(row.sources);
-      map[row.tmdb_id] = row;
-    });
+    mem.videoConfigs.forEach((row, key) => { map[row.tmdb_id != null ? row.tmdb_id : key] = { ...row, sources: row.sources || {} }; });
     return map;
   },
   set(tmdbId, data) {
-    db.run(
-      `INSERT INTO video_configs (tmdb_id, title, poster, backdrop, genre, year, rating, duration, description, sources)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(tmdb_id) DO UPDATE SET title=?, poster=?, backdrop=?, genre=?, year=?, rating=?, duration=?, description=?, sources=?`,
-      [tmdbId, data.title || '', data.poster || '', data.backdrop || '', data.genre || '', data.year || 0, data.rating || 0, data.duration || '', data.description || '', JSON.stringify(data.sources || {}),
-       data.title || '', data.poster || '', data.backdrop || '', data.genre || '', data.year || 0, data.rating || 0, data.duration || '', data.description || '', JSON.stringify(data.sources || {})]
-    );
-    saveNow();
+    mem.videoConfigs.set(Number(tmdbId), { tmdb_id: Number(tmdbId), ...data, sources: data.sources || {} });
     (async () => {
       try {
         const db2 = await getMongo()?.getDb();
-        if (db2) {
-          await db2.collection('video_configs').updateOne(
-            { tmdbId },
-            { $set: { tmdbId, ...data, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } },
-            { upsert: true }
-          );
-        }
-      } catch(e) { console.error('[MongoDB] video_configs sync failed:', e.message); }
+        if (db2) await db2.collection('video_configs').updateOne({ tmdbId: Number(tmdbId) }, { $set: { tmdbId: Number(tmdbId), ...data, sources: data.sources || {}, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } }, { upsert: true });
+      } catch(e) {}
     })();
   },
   remove(tmdbId) {
-    db.run("DELETE FROM video_configs WHERE tmdb_id = ?", [tmdbId]);
-    saveNow();
+    mem.videoConfigs.delete(Number(tmdbId));
     (async () => {
       try {
         const db2 = await getMongo()?.getDb();
-        if (db2) await db2.collection('video_configs').deleteOne({ tmdbId });
-      } catch(e) { console.error('[MongoDB] video_configs delete failed:', e.message); }
+        if (db2) await db2.collection('video_configs').deleteOne({ tmdbId: Number(tmdbId) });
+      } catch(e) {}
     })();
   }
 };
@@ -749,107 +515,89 @@ const videoConfigs = {
 const payments = {
   add(userId, amount, plan, method = 'UPI', status = 'completed') {
     const txId = 'TXN' + Date.now().toString(36).toUpperCase();
-    db.run(
-      "INSERT INTO payments (user_id, amount, plan, method, status, transaction_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [userId, amount, plan, method, status, txId]
-    );
-    saveNow();
-    getMongo()?.syncPayment({ user_id: userId, amount, plan, method, status, transaction_id: txId }).catch(e => console.error("[MongoDB] payment sync failed:", e.message));
+    mem.payments.push({ id: nextId('payments'), user_id: Number(userId), amount, plan, method, status, transaction_id: txId, date: new Date().toISOString() });
+    getMongo()?.syncPayment({ user_id: Number(userId), amount, plan, method, status, transaction_id: txId }).catch(() => {});
   },
   all() {
-    const r = db.exec("SELECT p.*, u.name as user_name FROM payments p LEFT JOIN users u ON p.user_id = u.id ORDER BY p.id DESC");
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
+    const pay = mem.payments.slice().sort((a, b) => b.id - a.id);
+    return pay.map(p => {
+      const u = users.findById(p.user_id);
+      return { ...p, user_name: u ? u.name : '' };
+    });
   },
   getAll() { return this.all(); },
   total() {
-    const r = db.exec("SELECT COALESCE(SUM(amount), 0) as total FROM payments WHERE status = 'completed'");
-    return r[0]?.values[0]?.[0] || 0;
+    return mem.payments.filter(p => p.status === 'completed').reduce((s, p) => s + (Number(p.amount) || 0), 0);
   }
 };
 
 // ===== COMMENTS =====
 const comments = {
   getByContent(contentId) {
-    const r = db.exec(
-      `SELECT c.*, u.name as user_name FROM comments c LEFT JOIN users u ON c.user_id = u.id
-       WHERE c.content_id = ? ORDER BY c.created_at DESC`, [contentId]
-    );
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
+    return mem.comments.filter(c => c.content_id === Number(contentId))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .map(c => {
+        const u = users.findById(c.user_id);
+        return { ...c, user_name: c.user_name || (u ? u.name : '') };
+      });
   },
   add(userId, contentId, text) {
-    db.run("INSERT INTO comments (user_id, content_id, text) VALUES (?, ?, ?)", [userId, contentId, text]);
-    const id = db.exec("SELECT last_insert_rowid() as id")[0]?.values[0]?.[0];
-    saveNow();
-    const item = this.findById(id);
-    if (item) getMongo()?.syncComment(item).catch(e => console.error('[MongoDB] comment sync failed:', e.message));
+    const item = { id: nextId('comments'), user_id: Number(userId), content_id: Number(contentId), text: String(text || ''), likes: 0, created_at: new Date().toISOString() };
+    mem.comments.push(item);
+    const u = users.findById(userId);
+    item.user_name = u ? u.name : '';
+    getMongo()?.syncComment(item).catch(() => {});
     return item;
   },
   findById(id) {
-    const r = db.exec("SELECT c.*, u.name as user_name FROM comments c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ?", [id]);
-    return r.length > 0 && r[0].values.length > 0 ? rowToObj(r[0], r[0].values[0]) : null;
+    const c = mem.comments.find(x => x.id === Number(id));
+    if (!c) return null;
+    const u = users.findById(c.user_id);
+    return { ...c, user_name: c.user_name || (u ? u.name : '') };
   },
   like(id) {
-    db.run("UPDATE comments SET likes = likes + 1 WHERE id = ?", [id]);
-    saveNow();
-    const item = this.findById(id);
-    if (item) getMongo()?.syncComment(item).catch(e => console.error('[MongoDB] comment sync failed:', e.message));
+    const c = mem.comments.find(x => x.id === Number(id));
+    if (!c) return;
+    c.likes = (c.likes || 0) + 1;
+    const u = users.findById(c.user_id);
+    const item = { ...c, user_name: c.user_name || (u ? u.name : '') };
+    getMongo()?.syncComment(item).catch(() => {});
   },
   delete(id, userId) {
-    db.run("DELETE FROM comments WHERE id = ? AND user_id = ?", [id, userId]);
-    saveNow();
-    getMongo()?.deleteComment(id).catch(e => console.error('[MongoDB] comment delete failed:', e.message));
+    const before = mem.comments.length;
+    mem.comments = mem.comments.filter(c => !(c.id === Number(id) && c.user_id === Number(userId)));
+    if (mem.comments.length !== before) getMongo()?.deleteComment(id).catch(() => {});
   },
-  count(contentId) {
-    const r = db.exec("SELECT COUNT(*) as c FROM comments WHERE content_id = ?", [contentId]);
-    return r[0]?.values[0]?.[0] || 0;
-  }
+  count(contentId) { return mem.comments.filter(c => c.content_id === Number(contentId)).length; }
 };
 
 // ===== ACTIVITY LOGS =====
 const logs = {
   add(type, message, admin = 'System') {
-    db.run("INSERT INTO activity_logs (type, message, admin) VALUES (?, ?, ?)", [type, message, admin]);
-    if (db.exec("SELECT COUNT(*) as c FROM activity_logs")[0].values[0][0] > 200) {
-      db.exec("DELETE FROM activity_logs WHERE id NOT IN (SELECT id FROM activity_logs ORDER BY id DESC LIMIT 200)");
-    }
-    saveNow();
-    getMongo()?.logActivity(type, message, null, { admin }).catch(e => console.error("[MongoDB] log sync failed:", e.message));
+    mem.logs.unshift({ id: nextId('logs'), type, message, admin, timestamp: new Date().toISOString() });
+    if (mem.logs.length > 200) mem.logs.length = 200;
+    getMongo()?.logActivity(type, message, null, { admin }).catch(() => {});
   },
-  all(limit = 100) {
-    const r = db.exec("SELECT * FROM activity_logs ORDER BY id DESC LIMIT ?", [limit]);
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
-  },
+  all(limit = 100) { return mem.logs.slice(0, limit); },
   getAll() { return this.all(); },
   get(limit = 100) { return this.all(limit); },
-  getByType(type, limit = 100) {
-    const r = db.exec("SELECT * FROM activity_logs WHERE type = ? ORDER BY id DESC LIMIT ?", [type, limit]);
-    return r.length > 0 ? r[0].values.map(v => rowToObj(r[0], v)) : [];
-  }
+  getByType(type, limit = 100) { return mem.logs.filter(l => l.type === type).slice(0, limit); }
 };
 
 // ===== SETTINGS =====
 const settings = {
-  get(key) {
-    const r = db.exec("SELECT value FROM settings WHERE key = ?", [key]);
-    return r.length > 0 && r[0].values.length > 0 ? r[0].values[0][0] : null;
-  },
+  get(key) { const v = mem.settings.get(key); return v === undefined ? null : v; },
   set(key, value) {
-    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", [key, String(value)]);
-    saveNow();
+    const sv = String(value);
+    mem.settings.set(key, sv);
     (async () => {
       try {
         const db2 = await getMongo()?.getDb();
-        if (db2) await db2.collection('settings').updateOne({ key }, { $set: { key, value: String(value), updatedAt: new Date() } }, { upsert: true });
-      } catch(e) { console.error('[MongoDB] settings sync failed:', e.message); }
+        if (db2) await db2.collection('settings').updateOne({ key }, { $set: { key, value: sv, updatedAt: new Date() } }, { upsert: true });
+      } catch(e) {}
     })();
   },
-  all() {
-    const r = db.exec("SELECT * FROM settings");
-    if (r.length === 0) return {};
-    const obj = {};
-    r[0].values.forEach(v => { obj[v[0]] = v[1]; });
-    return obj;
-  }
+  all() { const obj = {}; mem.settings.forEach((v, k) => { obj[k] = v; }); return obj; }
 };
 
 // ===== OTP =====
@@ -857,366 +605,80 @@ const otp = {
   create(email, purpose = 'login') {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    db.run("DELETE FROM otp_codes WHERE email = ? AND purpose = ?", [email, purpose]);
-    db.run("INSERT INTO otp_codes (email, code, purpose, expires_at) VALUES (?, ?, ?, ?)", [email, code, purpose, expires]);
-    save();
+    mem.otp = mem.otp.filter(o => !(o.email === email && o.purpose === purpose && !o.used));
+    mem.otp.push({ id: nextId('logs') + 999999, email, code, purpose, expires_at: expires, used: 0 });
+    (async () => {
+      try {
+        const db2 = await getMongo()?.getDb();
+        if (db2) { await db2.collection('otp_codes').deleteMany({ email, purpose }); await db2.collection('otp_codes').insertOne({ email, code, purpose, expiresAt: new Date(expires), used: false }); }
+      } catch(e) {}
+    })();
     return code;
   },
   verify(email, code, purpose = 'login') {
-    const r = db.exec("SELECT * FROM otp_codes WHERE email = ? AND code = ? AND purpose = ? AND used = 0 ORDER BY id DESC LIMIT 1", [email, code, purpose]);
-    if (r.length === 0 || r[0].values.length === 0) return false;
-    const row = rowToObj(r[0], r[0].values[0]);
-    if (new Date(row.expires_at) < new Date()) return false;
-    db.run("UPDATE otp_codes SET used = 1 WHERE id = ?", [row.id]);
-    save();
+    const idx = mem.otp.findIndex(o => o.email === email && o.code === code && o.purpose === purpose && !o.used);
+    if (idx === -1) return false;
+    if (new Date(mem.otp[idx].expires_at) < new Date()) return false;
+    mem.otp[idx].used = 1;
+    (async () => {
+      try {
+        const db2 = await getMongo()?.getDb();
+        if (db2) await db2.collection('otp_codes').updateOne({ email, code, purpose }, { $set: { used: true } });
+      } catch(e) {}
+    })();
     return true;
   },
   cleanup() {
-    db.run("DELETE FROM otp_codes WHERE expires_at < datetime('now') OR used = 1");
-    save();
+    mem.otp = mem.otp.filter(o => !(new Date(o.expires_at) < new Date() || o.used));
+    (async () => {
+      try {
+        const db2 = await getMongo()?.getDb();
+        if (db2) await db2.collection('otp_codes').deleteMany({ $or: [{ expiresAt: { $lt: new Date() } }, { used: true }] });
+      } catch(e) {}
+    })();
   }
 };
 
-// ===== HELPERS =====
-function rowToObj(execResult, values) {
-  const obj = {};
-  execResult.columns.forEach((col, i) => { obj[col] = values[i]; });
-  return obj;
-}
-
-function tryParse(json) {
-  try { return JSON.parse(json); } catch { return json; }
-}
-
-// ===== MONGODB RESTORE =====
-async function restoreFromMongo() {
-  const mongo = getMongo();
-  if (!mongo) return false;
-
-  try {
-    const mdb = await mongo.getDb();
-    if (!mdb) return false;
-
-    // Restore/update ALL users from MongoDB (including admin)
-    const mongoUsers = await mdb.collection('users').find({}).toArray();
-    if (mongoUsers.length > 0) {
-      let restored = 0;
-      for (const u of mongoUsers) {
-        const existing = users.findByEmail(u.email);
-        if (!existing) {
-          db.run(
-            `INSERT INTO users (name, email, password, google_id, role, avatar, plan, plan_chosen, banned, joined_at, last_active, watch_time, devices)
-             VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
-            [u.name || '', u.email || '', u.password || '', u.role || 'user', u.avatar || '',
-             u.plan || 'free', u.planChosen ? 1 : 0, u.banned ? 1 : 0,
-             u.joinedAt ? new Date(u.joinedAt).toISOString() : new Date().toISOString(),
-             u.lastActiveAt ? new Date(u.lastActiveAt).toISOString() : new Date().toISOString()]
-          );
-          restored++;
-        } else {
-          // Update existing user's plan, avatar, role from MongoDB
-          const updates = [];
-          const params = [];
-          if (u.password && u.password !== existing.password) {
-            updates.push('password = ?');
-            params.push(u.password);
-          }
-          if (u.plan && u.plan !== existing.plan) {
-            updates.push('plan = ?');
-            params.push(u.plan);
-          }
-          if (u.planChosen !== undefined && (u.planChosen ? 1 : 0) !== existing.plan_chosen) {
-            updates.push('plan_chosen = ?');
-            params.push(u.planChosen ? 1 : 0);
-          }
-          if (u.avatar && u.avatar !== existing.avatar) {
-            updates.push('avatar = ?');
-            params.push(u.avatar);
-          }
-          if (u.role && u.role !== existing.role) {
-            updates.push('role = ?');
-            params.push(u.role);
-          }
-          if (u.banned !== undefined && !!u.banned !== !!existing.banned) {
-            updates.push('banned = ?');
-            params.push(u.banned ? 1 : 0);
-          }
-          if (updates.length > 0) {
-            params.push(u.email);
-            db.run(`UPDATE users SET ${updates.join(', ')} WHERE email = ?`, params);
-            restored++;
-          }
-        }
-      }
-      if (restored > 0) {
-        saveNow();
-        console.log(`[Restore] Restored/updated ${restored} users from MongoDB`);
-      }
-    }
-
-    // Restore content — ALWAYS merge, not just when empty
-    const sqliteContent = content.getAll();
-    const sqliteIds = new Set(sqliteContent.map(c => c.id));
-
-    const mongoContent = await mdb.collection('content').find({}).toArray();
-    if (mongoContent.length === 0) {
-      console.log('[Restore] MongoDB content empty');
-      fixVideoTypes();
-      sanitizeUrls();
-      return true;
-    }
-
-    let contentRestored = 0;
-    for (const doc of mongoContent) {
-      // Skip soft-deleted items
-      if (doc.deleted) continue;
-
-      const sqliteId = doc.sqliteId || doc.id;
-      if (sqliteIds.has(sqliteId)) continue; // already in SQLite by rowid
-
-      db.run(
-        `INSERT INTO content (tmdb_id, title, type, genre, genres, year, rating, vote_count,
-         duration, description, poster, backdrop, video_url, video_type, trailer_key, cast,
-         director, language, popularity, release_date, seasons, episodes_count, premium, badge)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          doc.tmdbId || null, doc.title || '', doc.type || 'movie',
-          doc.genre || '', JSON.stringify(doc.genres || []),
-          doc.year || 0, doc.rating || 0, doc.voteCount || 0,
-          doc.duration || '', doc.description || '',
-          doc.poster || '', doc.backdrop || '',
-          doc.videoUrl || '', doc.videoType || 'mp4',
-          doc.trailerKey || '', doc.cast || '',
-          doc.director || '', doc.language || 'en',
-          doc.popularity || 0, doc.releaseDate || '',
-          doc.seasons || 0, doc.episodesCount || 0,
-          doc.premium ? 1 : 0, doc.badge || ''
-        ]
-      );
-      contentRestored++;
-    }
-
-    // Also update existing content from MongoDB (all fields may have changed via admin edit)
-    for (const doc of mongoContent) {
-      if (doc.deleted) continue;
-      const existing = doc.sqliteId ? content.findById(doc.sqliteId) : content.findByTmdbId(doc.tmdbId, doc.type || 'movie');
-      if (existing) {
-        const mongoTime = doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0;
-        const sqlTime = existing.updated_at ? new Date(existing.updated_at).getTime() : 0;
-        if (mongoTime > sqlTime) {
-          db.run(`UPDATE content SET title=?, genre=?, genres=?, year=?, rating=?, vote_count=?, duration=?,
-            description=?, poster=?, backdrop=?, video_url=?, video_type=?, trailer_key=?, cast=?,
-            director=?, language=?, popularity=?, release_date=?, seasons=?, episodes_count=?,
-            premium=?, badge=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-            [doc.title || existing.title, doc.genre || '', JSON.stringify(doc.genres || []),
-             doc.year || 0, doc.rating || 0, doc.voteCount || 0, doc.duration || '',
-             doc.description || '', doc.poster || '', doc.backdrop || '',
-             doc.videoUrl || '', doc.videoType || 'mp4', doc.trailerKey || '',
-             doc.cast || '', doc.director || '', doc.language || 'en',
-             doc.popularity || 0, doc.releaseDate || '', doc.seasons || 0,
-             doc.episodesCount || 0, doc.premium ? 1 : 0, doc.badge || '', existing.id]);
-          contentRestored++;
-        }
-      }
-    }
-
-    if (contentRestored > 0) {
-      saveNow();
-      cacheClear('content');
-      console.log(`[Restore] Restored/updated ${contentRestored} content items from MongoDB`);
-    }
-
-    // Also restore episodes — use contentSqliteId (stored in MongoDB)
-    const mongoEpisodes = await mdb.collection('episodes').find({}).toArray();
-    if (mongoEpisodes.length > 0) {
-      let epRestored = 0;
-      for (const ep of mongoEpisodes) {
-        if (ep.deleted) continue;
-        // Find content by contentSqliteId (primary) or fallback to title lookup
-        const cItem = ep.contentSqliteId ? content.findById(ep.contentSqliteId) : null;
-        if (!cItem) continue;
-        // Check if episode already exists in SQLite
-        const existing = db.exec("SELECT id FROM episodes WHERE content_id=? AND number=? AND season=?",
-          [cItem.id, ep.number || 1, ep.season || 1]);
-        if (existing.length > 0 && existing[0].values.length > 0) continue;
-        db.run(
-          `INSERT OR IGNORE INTO episodes (content_id, number, season, title, description, duration, video_url, air_date, rating)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [cItem.id, ep.number || 1, ep.season || 1, ep.title || '',
-           ep.description || '', ep.duration || '', ep.videoUrl || '',
-           ep.airDate || '', ep.rating || '']
-        );
-        epRestored++;
-      }
-      if (epRestored > 0) {
-        saveNow();
-        console.log(`[Restore] Restored ${epRestored} episodes from MongoDB`);
-      }
-    }
-
-    // Restore watchlist from MongoDB
-    const mongoWatchlist = await mdb.collection('watchlist').find({}).toArray();
-    if (mongoWatchlist.length > 0) {
-      let wlRestored = 0;
-      for (const w of mongoWatchlist) {
-        if (!w.userId || !w.contentId) continue;
-        const existing = db.exec("SELECT id FROM watchlist WHERE user_id=? AND content_id=? AND type=?",
-          [w.userId, w.contentId, w.type || 'watchlist']);
-        if (existing.length > 0 && existing[0].values.length > 0) continue;
-        db.run(
-          `INSERT OR IGNORE INTO watchlist (user_id, content_id, type) VALUES (?, ?, ?)`,
-          [w.userId, w.contentId, w.type || 'watchlist']
-        );
-        wlRestored++;
-      }
-      if (wlRestored > 0) {
-        saveNow();
-        console.log(`[Restore] Restored ${wlRestored} watchlist items from MongoDB`);
-      }
-    }
-
-    // Restore continue_watching from MongoDB
-    const mongoCW = await mdb.collection('continue_watching').find({}).toArray();
-    if (mongoCW.length > 0) {
-      let cwRestored = 0;
-      for (const cw of mongoCW) {
-        if (!cw.userId || !cw.tmdbId) continue;
-        const existing = db.exec("SELECT id FROM continue_watching WHERE user_id=? AND tmdb_id=? AND type=?",
-          [cw.userId, cw.tmdbId, cw.type || 'movie']);
-        if (existing.length > 0 && existing[0].values.length > 0) continue;
-        db.run(
-          `INSERT OR IGNORE INTO continue_watching (user_id, tmdb_id, type, title, poster, genre, duration, progress)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [cw.userId, cw.tmdbId, cw.type || 'movie', cw.title || '', cw.poster || '',
-           cw.genre || '', cw.duration || '', cw.progress || 0]
-        );
-        cwRestored++;
-      }
-      if (cwRestored > 0) {
-        saveNow();
-        console.log(`[Restore] Restored ${cwRestored} continue watching items from MongoDB`);
-      }
-    }
-
-    // Restore payments
-    const mongoPayments = await mdb.collection('payments').find({}).toArray();
-    if (mongoPayments.length > 0) {
-      let payRestored = 0;
-      for (const p of mongoPayments) {
-        // Match by userId (sqliteId) first, then fallback to userEmail
-        let u = null;
-        if (p.userId) u = users.findById(p.userId);
-        if (!u && p.userEmail) u = users.findByEmail(p.userEmail);
-        if (u) {
-          const txId = p.transactionId || 'TXN' + Date.now().toString(36).toUpperCase();
-          const existing = db.exec("SELECT id FROM payments WHERE transaction_id=?", [txId]);
-          if (existing.length > 0 && existing[0].values.length > 0) continue;
-          db.run(
-            `INSERT OR IGNORE INTO payments (user_id, amount, plan, method, status, transaction_id, date)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [u.id, p.amount || 0, p.plan || '', p.method || 'UPI',
-             p.status || 'completed', txId, p.createdAt || new Date().toISOString()]
-          );
-          payRestored++;
-        }
-      }
-      if (payRestored > 0) {
-        saveNow();
-        console.log(`[Restore] Restored ${payRestored} payments from MongoDB`);
-      }
-    }
-
-    // Fix any content with wrong video_type (e.g. all set to mp4 for HF URLs)
-  fixVideoTypes();
-  sanitizeUrls();
-
-  } catch (err) {
-    console.error('[Restore] Failed:', err.message);
-    return false;
-  }
-  return true;
-}
-
-function detectVideoType(url, fallback) {
-  if (!url) return fallback || 'mp4';
-  const u = url.toLowerCase();
-  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
-  if (u.includes('.m3u8') || u.includes('m3u8?') || u.includes('m3u8&')) return 'm3u8';
-  if (u.includes('.mpd') || u.includes('mpd?') || u.includes('mpd&')) return 'mpd';
-  if (u.includes('.webm')) return 'webm';
-  if (u.includes('.mkv')) return 'mkv';
-  return 'mp4';
-}
-
-function fixVideoTypes() {
-  const all = content.getAll();
-  let fixed = 0;
-  for (const item of all) {
-    const correct = detectVideoType(item.video_url, item.video_type);
-    if (correct !== item.video_type) {
-      db.run(`UPDATE content SET video_type = ? WHERE id = ?`, [correct, item.id]);
-      fixed++;
-    }
-  }
-  if (fixed > 0) {
-    saveNow();
-    cacheClear('content');
-    console.log(`[Fix] Corrected video_type for ${fixed} content items`);
-  }
-}
-
-function sanitizeUrls() {
-  const all = content.getAll();
-  let fixed = 0;
-  for (const item of all) {
-    const url = item.video_url || '';
-    const cleaned = url.replace(/^["'`]+|["'`]+$/g, '').trim();
-    if (cleaned !== url) {
-      db.run(`UPDATE content SET video_url = ? WHERE id = ?`, [cleaned, item.id]);
-      fixed++;
-    }
-  }
-  if (fixed > 0) {
-    saveNow();
-    cacheClear('content');
-    console.log(`[Fix] Sanitized ${fixed} content URLs (removed quotes)`);
-  }
-}
-
+// ===== USER LIKES =====
 const userLikes = {
   get(userId, contentId) {
-    const d = getDb();
-    const row = d.exec(`SELECT type FROM user_likes WHERE user_id=? AND content_id=?`, [Number(userId), Number(contentId)]);
-    if (row.length && row[0].values.length) return row[0].values[0][0];
-    return null;
+    const l = mem.userLikes.find(x => x.user_id === Number(userId) && x.content_id === Number(contentId));
+    return l ? l.type : null;
   },
   getCounts(contentId) {
-    const d = getDb();
-    const likes = d.exec(`SELECT COUNT(*) FROM user_likes WHERE content_id=? AND type='like'`, [Number(contentId)]);
-    const dislikes = d.exec(`SELECT COUNT(*) FROM user_likes WHERE content_id=? AND type='dislike'`, [Number(contentId)]);
-    return {
-      likes: (likes.length && likes[0].values.length) ? likes[0].values[0][0] : 0,
-      dislikes: (dislikes.length && dislikes[0].values.length) ? dislikes[0].values[0][0] : 0
-    };
+    const arr = mem.userLikes.filter(x => x.content_id === Number(contentId));
+    return { likes: arr.filter(x => x.type === 'like').length, dislikes: arr.filter(x => x.type === 'dislike').length };
   },
   toggle(userId, contentId, type) {
-    const d = getDb();
-    const existing = this.get(userId, contentId);
-    if (existing === type) {
-      db.run(`DELETE FROM user_likes WHERE user_id=? AND content_id=?`, [Number(userId), Number(contentId)]);
-      getMongo()?.deleteUserLike(userId, contentId).catch(e => console.error('[MongoDB] like sync failed:', e.message));
+    const idx = mem.userLikes.findIndex(x => x.user_id === Number(userId) && x.content_id === Number(contentId));
+    if (idx !== -1 && mem.userLikes[idx].type === type) {
+      mem.userLikes.splice(idx, 1);
+      getMongo()?.deleteUserLike(Number(userId), Number(contentId)).catch(() => {});
     } else {
-      db.run(`DELETE FROM user_likes WHERE user_id=? AND content_id=?`, [Number(userId), Number(contentId)]);
-      db.run(`INSERT INTO user_likes (user_id, content_id, type) VALUES (?, ?, ?)`, [Number(userId), Number(contentId), type]);
-      getMongo()?.syncUserLike({ user_id: Number(userId), content_id: Number(contentId), type }).catch(e => console.error('[MongoDB] like sync failed:', e.message));
+      if (idx !== -1) mem.userLikes.splice(idx, 1);
+      mem.userLikes.push({ user_id: Number(userId), content_id: Number(contentId), type });
+      getMongo()?.syncUserLike({ user_id: Number(userId), content_id: Number(contentId), type }).catch(() => {});
     }
-    saveNow();
     return this.getCounts(contentId);
   }
 };
 
+// ===== PUSH ALL (safety net) =====
+async function pushAllToMongo() {
+  const mongo = getMongo();
+  if (!mongo) return;
+  try {
+    if (mem.content.length) await mongo.fullSyncContent(mem.content);
+    if (mem.users.length) await mongo.fullSyncUsers(mem.users);
+    if (mem.episodes.length) await mongo.fullSyncEpisodes(mem.episodes);
+    if (mem.watchlist.length) await mongo.fullSyncWatchlist(mem.watchlist);
+    if (mem.continueWatching.length) await mongo.fullSyncContinueWatching(mem.continueWatching);
+    console.log('[DB] Periodic full push to MongoDB complete');
+  } catch(e) { console.error('[DB] pushAllToMongo error:', e.message); }
+}
+
 module.exports = {
   init, getDb, save, saveNow, getMongo,
   users, content, episodes, watchlist, continueWatching,
-  videoConfigs, payments, comments, logs, settings, otp, userLikes
+  videoConfigs, payments, comments, logs, settings, otp, userLikes,
 };

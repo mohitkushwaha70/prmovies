@@ -6,8 +6,10 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@vercel/node": "^9.0.1",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.1",
+    "connect-mongo": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.7",
     "ejs": "^3.1.10",
@@ -18,8 +20,7 @@
     "nodemailer": "^6.9.16",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
-    "razorpay": "^2.9.6",
-    "sql.js": "^1.11.0"
+    "razorpay": "^2.9.6"
   },
   "scripts": {
     "start": "node server.js",
