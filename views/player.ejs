@@ -325,6 +325,16 @@
                 <svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
               </button>
 
+              <!-- Rewind 10s -->
+              <button class="sx-ctrl-btn" id="btnRewind" data-tip="Back 10 seconds">
+                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/><text x="11" y="16" text-anchor="middle" fill="white" stroke="none" font-size="6" font-weight="700">10</text></svg>
+              </button>
+
+              <!-- Forward 10s -->
+              <button class="sx-ctrl-btn" id="btnForward" data-tip="Forward 10 seconds">
+                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 11-2.13-9.36L23 10"/><text x="13" y="16" text-anchor="middle" fill="white" stroke="none" font-size="6" font-weight="700">10</text></svg>
+              </button>
+
               <!-- Volume -->
               <div class="sx-vol-ctl" id="volCtl">
                 <button class="sx-ctrl-btn" id="btnVolume" data-tip="Mute (M)">
@@ -733,6 +743,12 @@ window.togglePlay=togglePlay;
 document.getElementById('btnPlay').onclick=togglePlay;
 /* Center pause overlay: stop propagation so pBox tap handler doesn't double-toggle */
 window.__ovToggle=function(ev){if(ev){ev.stopPropagation();}togglePlay();};
+
+/* ========================================
+   REWIND / FORWARD 10s
+   ======================================== */
+document.getElementById('btnRewind').onclick=function(e){e.stopPropagation();video.currentTime=Math.max(0,(video.currentTime||0)-10);showToast('-10s');showControls();};
+document.getElementById('btnForward').onclick=function(e){e.stopPropagation();video.currentTime=Math.min(video.duration||0,(video.currentTime||0)+10);showToast('+10s');showControls();};
 
 /* ========================================
    VOLUME / MUTE
