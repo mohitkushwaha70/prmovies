@@ -42,14 +42,12 @@
 /* ========================================
    CENTER PAUSE OVERLAY
    ======================================== */
-.sx-overlay{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(180deg,rgba(0,0,0,.62) 0%,rgba(0,0,0,.35) 50%,rgba(0,0,0,.62) 100%);opacity:0;pointer-events:none;transition:opacity .35s var(--ease)}
+.sx-overlay{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(0,0,0,.5) 0%,rgba(0,0,0,.25) 50%,rgba(0,0,0,.5) 100%);opacity:0;pointer-events:none;transition:opacity .35s var(--ease)}
 .sx-player-box.sx-paused .sx-overlay{opacity:1;pointer-events:auto}
 .sx-overlay.hide{opacity:0!important;pointer-events:none!important}
-.sx-ov-play{width:86px;height:86px;border-radius:50%;background:rgba(255,255,255,.12);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 12px 50px rgba(0,0,0,.6);transition:transform .2s var(--ease),background .2s;animation:sxScaleIn .25s var(--ease)}
-.sx-ov-play:hover{transform:scale(1.08);background:rgba(255,255,255,.2)}
-.sx-ov-play svg{width:44px;height:44px;fill:#fff;margin-left:5px}
-.sx-ov-title{font-size:1.15rem;font-weight:700;color:#fff;text-align:center;padding:0 24px;text-shadow:0 2px 20px rgba(0,0,0,.7);max-width:80%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:sxScaleIn .35s var(--ease)}
-.sx-ov-ep{font-size:.82rem;font-weight:600;color:rgba(255,255,255,.55);letter-spacing:.08em;text-transform:uppercase}
+.sx-ov-play{width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.10);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .2s var(--ease),background .2s;animation:sxScaleIn .25s var(--ease)}
+.sx-ov-play:hover{transform:scale(1.06);background:rgba(255,255,255,.16)}
+.sx-ov-play svg{width:42px;height:42px;fill:#fff;margin-left:4px}
 
 /* ========================================
    BUFFERING SPINNER
@@ -139,24 +137,6 @@
 .sx-toggle.on{background:var(--accent)}
 .sx-toggle::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s var(--ease);box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .sx-toggle.on::after{transform:translateX(16px)}
-
-/* Next episode popup (in-player) */
-.sx-next-popup{position:absolute;bottom:64px;right:20px;z-index:12;background:rgba(8,10,16,.94);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.10);border-radius:14px;padding:14px;display:none;gap:12px;width:330px;cursor:pointer;transition:border-color .2s;box-shadow:0 18px 60px rgba(0,0,0,.7);animation:sxSlideUp .25s var(--ease)}
-.sx-next-popup.show{display:flex}
-.sx-next-popup:hover{border-color:rgba(59,130,246,.4)}
-.sx-np-thumb{width:120px;height:68px;border-radius:9px;overflow:hidden;flex-shrink:0;background:var(--bg3);position:relative}
-.sx-np-thumb img{width:100%;height:100%;object-fit:cover}
-.sx-np-icon{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;background:rgba(0,0,0,.55);border-radius:50%;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.18)}
-.sx-np-icon svg{width:15px;height:15px;fill:#fff}
-.sx-np-info{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
-.sx-np-label{font-size:.6rem;color:var(--blue);font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px}
-.sx-np-title{font-size:.85rem;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
-.sx-np-sub{font-size:.7rem;color:var(--text3)}
-
-/* Skip intro */
-.sx-skip-btn{position:absolute;bottom:64px;right:20px;z-index:12;background:rgba(255,255,255,.1);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);color:#fff;padding:9px 26px;border-radius:9px;font-size:.82rem;font-weight:600;cursor:pointer;display:none;font-family:var(--font);transition:all .2s var(--ease)}
-.sx-skip-btn.show{display:block;animation:sxSlideUp .2s var(--ease)}
-.sx-skip-btn:hover{background:rgba(255,255,255,.18)}
 
 /* Toast */
 .sx-toast{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:50;background:rgba(0,0,0,.85);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);border-radius:9px;padding:8px 20px;color:#fff;font-size:.8rem;font-weight:500;animation:sxSlideUp .2s var(--ease);pointer-events:none;box-shadow:0 4px 20px rgba(0,0,0,.4)}
@@ -282,11 +262,11 @@
 @media(max-width:1024px){:root{--gap:20px}.sx-hero{flex-direction:column}.sx-sidebar{width:100%;max-height:none;position:static;flex-direction:row;flex-wrap:wrap;gap:12px}.sx-side-section{flex:1;min-width:250px}.sx-title{font-size:2rem}.sx-card-post{width:150px;height:222px}}
 @media(max-width:768px){
   :root{--gap:14px}.sx-title{font-size:1.5rem}.sx-acts{gap:8px}.sx-act{padding:9px 16px;font-size:.82rem}.sx-card-post{width:130px;height:192px;border-radius:12px}
-  .sx-ov-play{width:70px;height:70px}.sx-ov-play svg{width:34px;height:34px}.sx-ov-title{font-size:.95rem}
+  .sx-ov-play{width:70px;height:70px}.sx-ov-play svg{width:34px;height:34px}
   .sx-ctrl-row{height:42px;gap:0}.sx-ctrl-btn{width:36px;height:36px}.sx-ctrl-btn svg{width:20px;height:20px}.sx-time-display{font-size:11px;padding:0 8px 0 4px}
   .sx-vol-slider{width:0!important}.sx-vol-ctl.sx-vol-open .sx-vol-slider{width:64px!important;display:flex!important}
   .sx-sidebar{flex-direction:column}.sx-side-section{min-width:auto}.sx-about-grid{grid-template-columns:1fr}
-  .sx-next-popup{width:280px;padding:10px}.sx-np-thumb{width:100px;height:56px}.sx-menu{min-width:200px}
+  .sx-menu{min-width:200px}
 }
 @media(max-width:480px){.sx-title{font-size:1.3rem}.sx-act{padding:8px 12px;font-size:.78rem;border-radius:8px}.sx-card-post{width:115px;height:170px}.sx-badges{gap:5px}.sx-badge{padding:3px 7px;font-size:.7rem}.sx-about{padding:20px}}
 </style>
@@ -316,29 +296,14 @@
           <!-- Mini progress -->
           <div class="sx-mini-bar"><div class="sx-mini-fill" id="mFill"></div></div>
 
-          <!-- Skip Intro -->
-          <button class="sx-skip-btn" id="skipBtn">Skip Intro</button>
-
-          <!-- Next Episode popup -->
-          <div class="sx-next-popup" id="nextPop">
-            <div class="sx-np-thumb"><img id="npImg" src="" alt=""><div class="sx-np-icon"><svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg></div></div>
-            <div class="sx-np-info">
-              <div class="sx-np-label">Up Next</div>
-              <div class="sx-np-title" id="npTitle"></div>
-              <div class="sx-np-sub" id="npSub"></div>
-              <div class="sx-np-sub" id="npTimer"></div>
-            </div>
-          </div>
-
           <!-- Cinematic gradient -->
           <div class="sx-scrim"></div>
 
-          <!-- Center pause overlay -->
-          <div class="sx-overlay" id="overlay" onclick="window.__ovToggle(event)"><div class="sx-ov-ep" id="ovEp"></div>
+          <!-- Center pause overlay (simple play button) -->
+          <div class="sx-overlay" id="overlay" onclick="window.__ovToggle(event)">
             <div class="sx-ov-play" id="ovPlay">
               <svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
             </div>
-            <div class="sx-ov-title" id="ovTitle"><%= displayTitle(item.title) %></div>
           </div>
 
           <!-- Controls -->
@@ -358,26 +323,6 @@
               <!-- Play / Pause -->
               <button class="sx-ctrl-btn" id="btnPlay" data-tip="Play (Space)">
                 <svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
-              </button>
-
-              <!-- Previous episode -->
-              <button class="sx-ctrl-btn" id="btnPrev" data-tip="Previous Episode">
-                <svg viewBox="0 0 24 24" fill="white"><path d="M19 20H5v-2h14v2zM6 4l12 6.5-12 6.5V4z"/></svg>
-              </button>
-
-              <!-- Next episode -->
-              <button class="sx-ctrl-btn" id="btnNext" data-tip="Next Episode">
-                <svg viewBox="0 0 24 24" fill="white"><path d="M5 20V4L17 10.5 5 17v3zM19 4h2v16h-2V4z"/></svg>
-              </button>
-
-              <!-- Rewind 10s -->
-              <button class="sx-ctrl-btn" id="btnRewind" data-tip="Back 10 seconds">
-                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/><text x="11" y="16" text-anchor="middle" fill="white" stroke="none" font-size="6" font-weight="700">10</text></svg>
-              </button>
-
-              <!-- Forward 10s -->
-              <button class="sx-ctrl-btn" id="btnForward" data-tip="Forward 10 seconds">
-                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 11-2.13-9.36L23 10"/><text x="13" y="16" text-anchor="middle" fill="white" stroke="none" font-size="6" font-weight="700">10</text></svg>
               </button>
 
               <!-- Volume -->
@@ -401,11 +346,6 @@
               <!-- Settings (speed / quality / autoplay) -->
               <button class="sx-ctrl-btn" id="btnSettings" data-tip="Settings">
                 <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-              </button>
-
-              <!-- Picture-in-Picture -->
-              <button class="sx-ctrl-btn" id="btnPip" data-tip="Picture-in-Picture">
-                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"><path d="M12 20H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v5"/><path d="M15 20h6v-6h-6v6z"/></svg>
               </button>
 
               <!-- Fullscreen -->
@@ -648,21 +588,18 @@ pBox.addEventListener('mousemove',function(){if(!video.paused)showControls();});
 pBox.addEventListener('mousedown',function(){if(!video.paused)showControls();});
 pBox.addEventListener('touchstart',function(){if(!video.paused)showControls();},{passive:true});
 /* YouTube-style tap to play/pause anywhere on the video (incl. bottom area).
-   Interactive children (controls, menus, progress, skip button, popups) stopPropagation
+   Interactive children (controls, menus, progress) stopPropagation
    so tapping a button never toggles playback underneath. */
 pBox.addEventListener('click',function(e){
   if(e.target.closest('.sx-controls'))return;
   if(e.target.closest('.sx-menu'))return;
   if(e.target.closest('.sx-mini-bar'))return;
-  if(e.target.closest('.sx-next-popup'))return;
-  if(e.target.closest('#skipBtn'))return;
   if(e.target.closest('#volCtl'))return;
   togglePlay();
   showControls();
 });
 document.getElementById('controls').addEventListener('click',function(e){e.stopPropagation();});
 document.getElementById('progressWrap').addEventListener('click',function(e){e.stopPropagation();});
-document.getElementById('nextPop').addEventListener('click',function(e){e.stopPropagation();});
 
 /* ========================================
    MENUS (Settings / Quality / Speed)
@@ -781,7 +718,6 @@ function toggleAutoNext(){
   state.autoNext=!state.autoNext;
   autoNextTog.classList.toggle('on',state.autoNext);
   try{localStorage.setItem('sx_autonext',state.autoNext?'1':'0');}catch(e){}
-  if(!state.autoNext){clearTimeout(nextEpTimer);document.getElementById('nextPop').classList.remove('show');}
   showToast('Autoplay Next: '+(state.autoNext?'On':'Off'));
 }
 window.toggleAutoNext=toggleAutoNext;
@@ -797,26 +733,6 @@ window.togglePlay=togglePlay;
 document.getElementById('btnPlay').onclick=togglePlay;
 /* Center pause overlay: stop propagation so pBox tap handler doesn't double-toggle */
 window.__ovToggle=function(ev){if(ev){ev.stopPropagation();}togglePlay();};
-
-/* ========================================
-   PREVIOUS / NEXT EPISODE
-   ======================================== */
-var hasPrev=<%- (function(){ return episodes.length>0 && episodes.find(function(e){return e.number===ep-1;})? 'true':'false'; })() %>;
-var hasNext=<%- (function(){ return episodes.length>0 && episodes.find(function(e){return e.number===ep+1;})? 'true':'false'; })() %>;
-var prevBtn=document.getElementById('btnPrev'),nextBtn=document.getElementById('btnNext');
-if(!hasPrev)prevBtn.classList.add('sx-disabled');else{
-  prevBtn.onclick=function(){window.location.href='/watch/<%=item.type%>/<%=item.id%>?ep=<%=(function(){ var p=episodes.find(function(e){return e.number===ep-1;}); return p?p.number:''; })()%>';};
-}
-if(!hasNext)nextBtn.classList.add('sx-disabled');else{
-  nextBtn.onclick=function(){window.location.href='/watch/<%=item.type%>/<%=item.id%>?ep=<%=(function(){ var n=episodes.find(function(e){return e.number===ep+1;}); return n?n.number:''; })()%>';};
-  btnNextEnabled=true;
-}
-
-/* ========================================
-   REWIND / FORWARD (buttons + requirements: 10s)
-   ======================================== */
-document.getElementById('btnRewind').onclick=function(){video.currentTime=Math.max(0,(video.currentTime||0)-10);showToast('-10s');showControls();};
-document.getElementById('btnForward').onclick=function(){video.currentTime=Math.min(video.duration||0,(video.currentTime||0)+10);showToast('+10s');showControls();};
 
 /* ========================================
    VOLUME / MUTE
@@ -881,22 +797,6 @@ function updateProgress(){
 }
 
 /* ========================================
-   PICTURE-IN-PICTURE
-   ======================================== */
-var pipBtn=document.getElementById('btnPip');
-if(typeof video.requestPictureInPicture==='function'){
-  pipBtn.onclick=function(){
-    if(document.pictureInPictureElement){document.exitPictureInPicture().catch(function(){});}
-    else{video.requestPictureInPicture().catch(function(){showToast('PiP not available');});}
-    showControls();
-  };
-  video.addEventListener('enterpictureinpicture',function(){pipBtn.classList.add('sx-active');});
-  video.addEventListener('leavepictureinpicture',function(){pipBtn.classList.remove('sx-active');});
-}else{
-  pipBtn.classList.add('sx-disabled');
-}
-
-/* ========================================
    FULLSCREEN
    ======================================== */
 function toggleFullscreen(){
@@ -911,36 +811,10 @@ document.addEventListener('fullscreenchange',function(){
 });
 
 /* ========================================
-   SKIP INTRO
+   AUTOPLAY NEXT (series only, no popup clutter)
    ======================================== */
-function checkSkip(t){
-  if(!HAS_EPISODES)return;
-  var b=document.getElementById('skipBtn');if(!b)return;
-  if(t>=30&&t<=45){b.classList.add('show');b.textContent='Skip Intro';b.onclick=function(){video.currentTime=45;b.classList.remove('show');};}
-  else if(video.duration&&t>=video.duration-60&&t<video.duration-45){b.classList.add('show');b.textContent='Skip Recap';b.onclick=function(){video.currentTime=video.duration-45;b.classList.remove('show');};}
-  else{b.classList.remove('show');}
-}
-
-/* ========================================
-   NEXT EPISODE POPUP + AUTOPLAY
-   ======================================== */
-var nextEpTimer=null,btnNextEnabled=false;
-function showNextEpPopup(){
-  if(!NX||!state.autoNext)return;
-  document.getElementById('npImg').src=NX.poster;
-  document.getElementById('npTitle').textContent=NX.title;
-  document.getElementById('npSub').textContent='Episode '+NX.num;
-  var pop=document.getElementById('nextPop');
-  pop.classList.add('show');
-  pop.onclick=function(){window.location.href=NX.url;};
-  var cd=10;
-  document.getElementById('npTimer').textContent='Playing in '+cd+'s';
-  clearInterval(nextEpTimer);
-  nextEpTimer=setInterval(function(){
-    cd--;
-    if(cd<=0){clearInterval(nextEpTimer);window.location.href=NX.url;return;}
-    document.getElementById('npTimer').textContent='Playing in '+cd+'s';
-  },1000);
+function autoPlayNext(){
+  if(HAS_EPISODES&&NX&&state.autoNext){window.location.href=NX.url;}
 }
 
 /* ========================================
@@ -1026,12 +900,10 @@ video.addEventListener('pause',function(){
 video.addEventListener('ended',function(){
   document.getElementById('btnPlay').innerHTML=ICONS.play;
   clearResume();
-  if(HAS_EPISODES&&NX&&state.autoNext){showNextEpPopup();}
-  else{showControls();setPausedUI(true);}
+  autoPlayNext();
 });
 video.addEventListener('timeupdate',function(){
   updateProgress();
-  checkSkip(video.currentTime);
   saveResume(video.currentTime);
   var pct=Math.floor((video.currentTime/(video.duration||1))*100);
   if(pct>0&&pct%25===0){
@@ -1077,11 +949,6 @@ document.addEventListener('keydown',function(e){
 /* ========================================
    INIT
    ======================================== */
-/* Overlay episode label + title */
-document.getElementById('ovEp').textContent=<%- currentEpisode ? JSON.stringify('EPISODE '+currentEpisode.number+' - '+currentEpisode.title) : JSON.stringify(item.type.toUpperCase()) %>;
-document.getElementById('ovTitle').textContent=<%- JSON.stringify(displayTitle(item.title)) %>;
-var btnNext=document.getElementById('btnNext');
-
 updateVolumeUI();
 setPausedUI(true);
 attachSource();
