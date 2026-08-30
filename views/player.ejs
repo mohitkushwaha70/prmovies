@@ -334,8 +334,7 @@
           <div class="sx-scrim"></div>
 
           <!-- Center pause overlay -->
-          <div class="sx-overlay" id="overlay" onclick="togglePlay()">
-            <div class="sx-ov-ep" id="ovEp"></div>
+          <div class="sx-overlay" id="overlay" onclick="window.__ovToggle(event)"><div class="sx-ov-ep" id="ovEp"></div>
             <div class="sx-ov-play" id="ovPlay">
               <svg viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
             </div>
@@ -648,6 +647,22 @@ function hideControls(){
 pBox.addEventListener('mousemove',function(){if(!video.paused)showControls();});
 pBox.addEventListener('mousedown',function(){if(!video.paused)showControls();});
 pBox.addEventListener('touchstart',function(){if(!video.paused)showControls();},{passive:true});
+/* YouTube-style tap to play/pause anywhere on the video (incl. bottom area).
+   Interactive children (controls, menus, progress, skip button, popups) stopPropagation
+   so tapping a button never toggles playback underneath. */
+pBox.addEventListener('click',function(e){
+  if(e.target.closest('.sx-controls'))return;
+  if(e.target.closest('.sx-menu'))return;
+  if(e.target.closest('.sx-mini-bar'))return;
+  if(e.target.closest('.sx-next-popup'))return;
+  if(e.target.closest('#skipBtn'))return;
+  if(e.target.closest('#volCtl'))return;
+  togglePlay();
+  showControls();
+});
+document.getElementById('controls').addEventListener('click',function(e){e.stopPropagation();});
+document.getElementById('progressWrap').addEventListener('click',function(e){e.stopPropagation();});
+document.getElementById('nextPop').addEventListener('click',function(e){e.stopPropagation();});
 
 /* ========================================
    MENUS (Settings / Quality / Speed)
@@ -780,6 +795,8 @@ function togglePlay(){
 }
 window.togglePlay=togglePlay;
 document.getElementById('btnPlay').onclick=togglePlay;
+/* Center pause overlay: stop propagation so pBox tap handler doesn't double-toggle */
+window.__ovToggle=function(ev){if(ev){ev.stopPropagation();}togglePlay();};
 
 /* ========================================
    PREVIOUS / NEXT EPISODE
