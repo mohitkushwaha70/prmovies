@@ -36,6 +36,22 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
   }));
 }
 
+// Resolve the public base URL (no trailing slash) for OAuth callbacks.
+// Prefers an explicit env override, then Vercel's auto-set production URL,
+// then falls back to the production deployment.
+function getBaseURL() {
+  if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
+      /^[a-z0-9.-]+$/i.test(process.env.VERCEL_PROJECT_PRODUCTION_URL)) {
+    return 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, '');
+  }
+  if (process.env.VERCEL_URL &&
+      /^[a-z0-9.-]+$/i.test(process.env.VERCEL_URL)) {
+    return 'https://' + process.env.VERCEL_URL.replace(/^https?:\/\//, '');
+  }
+  return 'https://streamx-two-ruby.vercel.app';
+}
+
 // ===== LOGIN =====
 router.get('/login', (req, res) => {
   if (req.session.user) return res.redirect('/');
@@ -161,7 +177,7 @@ router.get('/google', (req, res, next) => {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
     return res.redirect('/auth/login?error=google_not_configured');
   }
-  const callbackURL = (process.env.NEXT_PUBLIC_APP_URL || 'https://streamx-tnhr.onrender.com') + '/auth/google/callback';
+  const callbackURL = getBaseURL() + '/auth/google/callback';
   passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
 });
 
@@ -169,7 +185,7 @@ router.get('/google/callback', (req, res, next) => {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
     return res.redirect('/auth/login?error=google_not_configured');
   }
-  const callbackURL = (process.env.NEXT_PUBLIC_APP_URL || 'https://streamx-tnhr.onrender.com') + '/auth/google/callback';
+  const callbackURL = getBaseURL() + '/auth/google/callback';
   passport.authenticate('google', { failureRedirect: '/auth/login', callbackURL })(req, res, () => {
     db.users.updateLastActive(req.user.id);
 
