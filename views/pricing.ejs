@@ -1,0 +1,198 @@
+<%- include('partials/header', { pageTitle: 'Pricing' }) %>
+<%- include('partials/navbar', { active: 'pricing' }) %>
+
+<main class="main-content page-content">
+  <div class="page-header" style="text-align:center;">
+    <h1>Choose Your <span class="accent">Plan</span></h1>
+    <p style="color: var(--text-secondary); margin-top: 8px;">Stream unlimited movies and series in premium quality</p>
+  </div>
+
+  <section class="section">
+    <div class="pricing-grid">
+      <!-- Free -->
+      <div class="pricing-card" style="border-color: rgba(37,99,235,0.2);">
+        <h3>Free</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Start watching right now</p>
+        <div class="price">₹0<small>/forever</small></div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Access all non-premium content</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Stream on 1 device</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> HD quality</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> No credit card needed</li>
+        </ul>
+        <% if (user) { %>
+          <% if (user.plan === 'free' && user.plan_chosen) { %>
+            <button class="btn btn-primary" style="width:100%;" disabled>Current Plan</button>
+          <% } else { %>
+            <form method="POST" action="/auth/choose-plan" style="width:100%;">
+              <input type="hidden" name="plan" value="free">
+              <button type="submit" class="btn btn-primary" style="width:100%;">Start Watching Free</button>
+            </form>
+          <% } %>
+        <% } else { %>
+          <a href="/auth/register" class="btn btn-primary" style="width:100%;">Start Watching Free</a>
+        <% } %>
+      </div>
+
+      <!-- Premium Monthly -->
+      <div class="pricing-card featured">
+        <h3>Premium</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Most popular choice</p>
+        <div class="price">₹199<small>/month</small></div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> All content access</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> 4K Ultra HD</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> 3 devices</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> No ads</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Offline downloads</li>
+        </ul>
+        <% if (user) { %>
+          <% if (user.plan === 'premium') { %>
+            <button class="btn btn-primary" style="width:100%;" disabled>Current Plan</button>
+          <% } else { %>
+            <button class="btn btn-primary" style="width:100%;" onclick="buyPlan('premium_monthly')">Buy ₹199/month</button>
+          <% } %>
+        <% } else { %>
+          <a href="/auth/login" class="btn btn-primary" style="width:100%;">Login to Buy</a>
+        <% } %>
+      </div>
+
+      <!-- Premium Yearly -->
+      <div class="pricing-card">
+        <h3>Premium Yearly</h3>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Save ₹389 — 2 months free!</p>
+        <div class="price">₹1,999<small>/year</small></div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Everything in Premium</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> 4K + Dolby Atmos</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> 6 devices</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Priority support</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg> Exclusive originals</li>
+        </ul>
+        <% if (user) { %>
+          <% if (user.plan === 'premium') { %>
+            <button class="btn btn-outline" style="width:100%;" disabled>Current Plan</button>
+          <% } else { %>
+            <button class="btn btn-outline" style="width:100%;" onclick="buyPlan('premium_yearly')">Buy ₹1,999/year</button>
+          <% } %>
+        <% } else { %>
+          <a href="/auth/login" class="btn btn-outline" style="width:100%;">Login to Buy</a>
+        <% } %>
+      </div>
+    </div>
+  </section>
+
+  <div id="payment-status" style="display:none; position:fixed; top:20px; right:20px; padding:16px 24px; border-radius:12px; z-index:9999; font-weight:600; max-width:400px;"></div>
+</main>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+async function buyPlan(planType) {
+  const statusEl = document.getElementById('payment-status');
+
+  try {
+    statusEl.style.display = 'block';
+    statusEl.style.background = 'var(--surface)';
+    statusEl.style.color = 'var(--text)';
+    statusEl.style.border = '1px solid var(--border)';
+    statusEl.textContent = 'Creating order...';
+
+    const orderRes = await fetch('/api/payment/create-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ planType }),
+    });
+    const orderData = await orderRes.json();
+
+    if (!orderRes.ok) {
+      statusEl.style.background = '#ff4444';
+      statusEl.style.color = '#fff';
+      statusEl.textContent = orderData.error || 'Failed to create order';
+      setTimeout(() => statusEl.style.display = 'none', 4000);
+      return;
+    }
+
+    statusEl.style.display = 'none';
+
+    const options = {
+      key: orderData.keyId,
+      amount: orderData.amount,
+      currency: orderData.currency,
+      name: 'streamX',
+      description: orderData.planLabel,
+      order_id: orderData.orderId,
+      prefill: {
+        name: orderData.userName || '',
+        email: orderData.userEmail || '',
+      },
+      theme: { color: '#6c5ce7' },
+      handler: async function (response) {
+        try {
+          statusEl.style.display = 'block';
+          statusEl.style.background = 'var(--surface)';
+          statusEl.style.color = 'var(--text)';
+          statusEl.style.border = '1px solid var(--border)';
+          statusEl.textContent = 'Verifying payment...';
+
+          const verifyRes = await fetch('/api/payment/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              planType: planType,
+            }),
+          });
+          const verifyData = await verifyRes.json();
+
+          if (verifyRes.ok && verifyData.success) {
+            statusEl.style.background = '#00c853';
+            statusEl.style.color = '#fff';
+            statusEl.style.border = 'none';
+            statusEl.textContent = 'Payment successful! Premium activated.';
+            setTimeout(() => window.location.href = '/profile', 2000);
+          } else {
+            statusEl.style.background = '#ff4444';
+            statusEl.style.color = '#fff';
+            statusEl.style.border = 'none';
+            statusEl.textContent = verifyData.error || 'Verification failed. Contact support.';
+            setTimeout(() => statusEl.style.display = 'none', 5000);
+          }
+        } catch (e) {
+          statusEl.style.background = '#ff8800';
+          statusEl.style.color = '#fff';
+          statusEl.style.border = 'none';
+          statusEl.textContent = 'Payment received. Please wait while we verify...';
+          setTimeout(() => window.location.href = '/profile', 5000);
+        }
+      },
+      modal: {
+        ondismiss: function () {
+          statusEl.style.display = 'none';
+        },
+      },
+    };
+
+    const rzp = new Razorpay(options);
+    rzp.on('payment.failed', function (response) {
+      statusEl.style.display = 'block';
+      statusEl.style.background = '#ff4444';
+      statusEl.style.color = '#fff';
+      statusEl.style.border = 'none';
+      statusEl.textContent = 'Payment failed: ' + (response.error.description || 'Unknown error');
+      setTimeout(() => statusEl.style.display = 'none', 5000);
+    });
+    rzp.open();
+  } catch (e) {
+    statusEl.style.display = 'block';
+    statusEl.style.background = '#ff4444';
+    statusEl.style.color = '#fff';
+    statusEl.style.border = 'none';
+    statusEl.textContent = 'Network error. Please try again.';
+    setTimeout(() => statusEl.style.display = 'none', 3000);
+  }
+}
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: streamx
+    runtime: node
+    buildCommand: "npm install --no-audit"
+    startCommand: "node server.js"
+    healthCheckPath: "/"
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SESSION_SECRET
+        value: "streamx_rndm_s3cr3t_2026_kj8x9m2"
+      - key: MONGODB_URI
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        value: "mohit8287819409.0"
+      - key: SELF_URL
+        value: "https://streamx-tnhr.onrender.com"

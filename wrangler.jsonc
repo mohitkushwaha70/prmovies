@@ -1,0 +1,17 @@
+{
+  "name": "streamx",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "find_additional_modules": true,
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["views/**/*.ejs", "public/**/*.css", "public/**/*.js", "public/**/*.svg", "public/**/*.json", "data/**/*.json"],
+      "fallthrough": true
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

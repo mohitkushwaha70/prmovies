@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.local
+.env.*
+!.env.example
+data/streamx.db
+streamx/node_modules/
+streamx/.next/
+streamx/data/
+*.log
+/tmp/
+.replit
+public/uploads/avatars/
+package-lock.json
+.wrangler/
+.dev.vars
+dist/
