@@ -1,0 +1,70 @@
+run = "node server.js"
+entrypoint = "server.js"
+modules = ["nodejs-20"]
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[[ports]]
+localPort = 3002
+externalPort = 3002
+
+[[ports]]
+localPort = 3004
+externalPort = 3001
+
+[[ports]]
+localPort = 3006
+externalPort = 3003
+
+[[ports]]
+localPort = 4000
+externalPort = 4200
+
+[[ports]]
+localPort = 9986
+externalPort = 9000
+
+[[ports]]
+localPort = 9987
+externalPort = 8099
+
+[[ports]]
+localPort = 9988
+externalPort = 8081
+
+[[ports]]
+localPort = 9989
+externalPort = 8080
+
+[[ports]]
+localPort = 9994
+externalPort = 8008
+
+[[ports]]
+localPort = 9995
+externalPort = 8000
+
+[[ports]]
+localPort = 9996
+externalPort = 6800
+
+[[ports]]
+localPort = 9997
+externalPort = 6000
+
+[[ports]]
+localPort = 9998
+externalPort = 5173
+
+[[ports]]
+localPort = 9999
+externalPort = 5000
+
+[[ports]]
+localPort = 30001
+externalPort = 3000
+
+[agent]
+expertMode = true
