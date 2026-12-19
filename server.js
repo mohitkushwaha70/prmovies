@@ -102,7 +102,8 @@ app.use(session({
   cookie: {
     maxAge: 24 * 60 * 60 * 1000,
     httpOnly: true,
-    sameSite: 'lax'
+    sameSite: 'lax',
+    secure: IS_WORKERS
   }
 }));
 app.use(passport.initialize());
