@@ -185,50 +185,48 @@ router.post('/choose-plan', (req, res) => {
 
 // ===== GOOGLE OAUTH =====
 router.get('/google', (req, res, next) => {
-  try {
-    registerGoogleStrategy();
-    if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
-      return res.redirect('/auth/login?error=google_not_configured');
-    }
-    const callbackURL = getBaseURL() + '/auth/google/callback';
-    passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
-  } catch (err) {
-    console.error('[Google OAuth] Error:', err.message);
-    return res.redirect('/auth/login?error=oauth_error');
+  registerGoogleStrategy();
+  if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
+    return res.redirect('/auth/login?error=google_not_configured');
   }
+  const callbackURL = getBaseURL() + '/auth/google/callback';
+  passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
 });
 
 router.get('/google/callback', (req, res, next) => {
-  try {
-    registerGoogleStrategy();
-    if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
-      return res.redirect('/auth/login?error=google_not_configured');
-    }
-    const callbackURL = getBaseURL() + '/auth/google/callback';
-    passport.authenticate('google', { failureRedirect: '/auth/login', callbackURL })(req, res, () => {
-      db.users.updateLastActive(req.user.id);
-
-      logActivity('login', `${req.user.name} (${req.user.email}) logged in via Google`, req.user.id, {
-        ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown',
-        userAgent: req.headers['user-agent'] || 'unknown',
-        email: req.user.email,
-        role: req.user.role,
-        provider: 'google',
-      });
-
-      syncUser(req.user);
-
-      req.session.user = {
-        id: req.user.id, name: req.user.name, email: req.user.email,
-        role: req.user.role, avatar: req.user.avatar, plan: req.user.plan,
-        plan_chosen: req.user.plan_chosen || 0
-      };
-      res.redirect(req.user._isNew || !req.user.plan_chosen ? '/auth/choose-plan' : '/');
-    });
-  } catch (err) {
-    console.error('[Google OAuth callback] Error:', err.message);
-    return res.redirect('/auth/login?error=oauth_error');
+  registerGoogleStrategy();
+  if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
+    return res.redirect('/auth/login?error=google_not_configured');
   }
+  const callbackURL = getBaseURL() + '/auth/google/callback';
+  passport.authenticate('google', { failureRedirect: '/auth/login', callbackURL })(req, res, (err, user, info) => {
+    if (err) {
+      console.error('[Google OAuth callback] Error:', err.message);
+      return res.redirect('/auth/login?error=oauth_error');
+    }
+    if (!user) {
+      return res.redirect('/auth/login?error=oauth_error');
+    }
+
+    db.users.updateLastActive(user.id);
+
+    logActivity('login', `${user.name} (${user.email}) logged in via Google`, user.id, {
+      ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown',
+      userAgent: req.headers['user-agent'] || 'unknown',
+      email: user.email,
+      role: user.role,
+      provider: 'google',
+    });
+
+    syncUser(user);
+
+    req.session.user = {
+      id: user.id, name: user.name, email: user.email,
+      role: user.role, avatar: user.avatar, plan: user.plan,
+      plan_chosen: user.plan_chosen || 0
+    };
+    res.redirect(user._isNew || !user.plan_chosen ? '/auth/choose-plan' : '/');
+  });
 });
 
 // ===== LOGOUT =====
