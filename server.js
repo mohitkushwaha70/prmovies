@@ -7,6 +7,7 @@ const fs = require('fs');
 const ejs = require('ejs');
 const compression = require('compression');
 const { IS_WORKERS, IS_VERCEL, ROOT_DIR, PORT } = require('./services/runtime');
+const envBridge = require('./services/env-bridge.cjs');
 
 if (!IS_WORKERS) {
   try { require('dotenv').config(); } catch(e) {}
@@ -163,6 +164,18 @@ app.locals.displayTitle = function(title) {
 };
 
 changeEmitter.setMaxListeners(100);
+
+// Debug endpoint to inspect available env vars
+app.get('/debug-env', (req, res) => {
+  const keys = Object.keys(envBridge).sort();
+  const envInfo = {};
+  for (const key of keys) {
+    if (key.includes('GOOGLE') || key.includes('APP_URL') || key.includes('SESSION') || key.includes('MONGODB') || key.includes('ADMIN')) {
+      envInfo[key] = envBridge[key] ? 'SET' : 'EMPTY';
+    }
+  }
+  res.json({ env: envInfo, totalKeys: keys.length });
+});
 
 if (IS_VERCEL || IS_WORKERS) {
   // Serverless/Workers can't hold SSE streams open indefinitely. Serve a

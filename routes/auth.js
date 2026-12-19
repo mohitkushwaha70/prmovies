@@ -5,6 +5,7 @@ const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const db = require('../services/database');
 const { logActivity, syncUser } = require('../services/mongo-log');
+const envBridge = require('../services/env-bridge.cjs');
 
 passport.serializeUser((user, done) => done(null, user.id));
 passport.deserializeUser((id, done) => {
@@ -13,11 +14,11 @@ passport.deserializeUser((id, done) => {
 });
 
 function registerGoogleStrategy() {
-  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+  if (envBridge.GOOGLE_CLIENT_ID && envBridge.GOOGLE_CLIENT_SECRET) {
     if (!passport._strategies || !passport._strategies.google) {
       passport.use(new GoogleStrategy({
-        clientID: process.env.GOOGLE_CLIENT_ID,
-        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        clientID: envBridge.GOOGLE_CLIENT_ID,
+        clientSecret: envBridge.GOOGLE_CLIENT_SECRET,
         proxy: true
       }, (accessToken, refreshToken, profile, done) => {
         let user = db.users.findByEmail(profile.emails?.[0]?.value || '');
@@ -47,8 +48,8 @@ registerGoogleStrategy();
 // Prefers an explicit env override (works on Cloudflare Workers via APP_URL),
 // then Vercel's auto-set production URL, then falls back to the production deployment.
 function getBaseURL() {
-  if (process.env.APP_URL || process.env.PUBLIC_APP_URL) {
-    return (process.env.APP_URL || process.env.PUBLIC_APP_URL).replace(/\/+$/, '');
+  if (envBridge.APP_URL || envBridge.PUBLIC_APP_URL) {
+    return (envBridge.APP_URL || envBridge.PUBLIC_APP_URL).replace(/\/+$/, '');
   }
   if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
@@ -186,7 +187,7 @@ router.post('/choose-plan', (req, res) => {
 router.get('/google', (req, res, next) => {
   try {
     registerGoogleStrategy();
-    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
       return res.redirect('/auth/login?error=google_not_configured');
     }
     const callbackURL = getBaseURL() + '/auth/google/callback';
@@ -198,9 +199,11 @@ router.get('/google', (req, res, next) => {
 });
 
 router.get('/google/callback', (req, res, next) => {
-  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-    return res.redirect('/auth/login?error=google_not_configured');
-  }
+  try {
+    registerGoogleStrategy();
+    if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
+      return res.redirect('/auth/login?error=google_not_configured');
+    }
   const callbackURL = getBaseURL() + '/auth/google/callback';
   passport.authenticate('google', { failureRedirect: '/auth/login', callbackURL })(req, res, () => {
     db.users.updateLastActive(req.user.id);
