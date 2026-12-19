@@ -8,14 +8,21 @@ const appHandler = httpServerHandler({ port: 3000 });
 
 export default {
   async fetch(request, env, ctx) {
-    // Bind Cloudflare Worker environment variables (incl. secrets) to process.env
-    // so that server.js and routes can read GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-    // APP_URL, etc. via process.env at runtime.
-    if (env) {
-      for (const [key, value] of Object.entries(env)) {
-        process.env[key] = String(value);
+    try {
+      // Bind Cloudflare Worker environment variables (incl. secrets) to process.env
+      // so that server.js and routes can read GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+      // APP_URL, etc. via process.env at runtime.
+      if (env) {
+        for (const [key, value] of Object.entries(env)) {
+          process.env[key] = String(value);
+        }
       }
+      return await appHandler(request);
+    } catch (err) {
+      return new Response(JSON.stringify({ error: err.message, stack: err.stack }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' }
+      });
     }
-    return appHandler(request);
   }
 };
