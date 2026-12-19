@@ -184,12 +184,17 @@ router.post('/choose-plan', (req, res) => {
 
 // ===== GOOGLE OAUTH =====
 router.get('/google', (req, res, next) => {
-  registerGoogleStrategy();
-  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-    return res.redirect('/auth/login?error=google_not_configured');
+  try {
+    registerGoogleStrategy();
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+      return res.redirect('/auth/login?error=google_not_configured');
+    }
+    const callbackURL = getBaseURL() + '/auth/google/callback';
+    passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
+  } catch (err) {
+    console.error('[Google OAuth] Error:', err.message);
+    return res.redirect('/auth/login?error=oauth_error');
   }
-  const callbackURL = getBaseURL() + '/auth/google/callback';
-  passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
 });
 
 router.get('/google/callback', (req, res, next) => {
