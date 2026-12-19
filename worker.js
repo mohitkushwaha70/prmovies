@@ -10,14 +10,16 @@ export default {
   async fetch(request, env, ctx) {
     try {
       // Bind Cloudflare Worker environment variables (incl. secrets) to process.env
-      // so that server.js and routes can read GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-      // APP_URL, etc. via process.env at runtime.
       if (env) {
-        for (const [key, value] of Object.entries(env)) {
-          process.env[key] = String(value);
+        const keys = Object.keys(env);
+        for (const key of keys) {
+          try {
+            process.env[key] = String(env[key]);
+          } catch (e) {
+            // skip non-stringable bindings
+          }
         }
       }
-      // httpServerHandler returns an object with a .fetch method
       return await appHandler.fetch(request);
     } catch (err) {
       return new Response(JSON.stringify({ error: err.message, stack: err.stack }), {
