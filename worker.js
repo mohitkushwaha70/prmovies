@@ -17,7 +17,8 @@ export default {
           process.env[key] = String(value);
         }
       }
-      return await appHandler(request);
+      // httpServerHandler returns an object with a .fetch method
+      return await appHandler.fetch(request);
     } catch (err) {
       return new Response(JSON.stringify({ error: err.message, stack: err.stack }), {
         status: 500,
