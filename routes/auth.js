@@ -12,29 +12,36 @@ passport.deserializeUser((id, done) => {
   done(null, user || null);
 });
 
-if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
-  passport.use(new GoogleStrategy({
-    clientID: process.env.GOOGLE_CLIENT_ID,
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    proxy: true
-  }, (accessToken, refreshToken, profile, done) => {
-    let user = db.users.findByEmail(profile.emails?.[0]?.value || '');
-    const isNew = !user;
-    if (!user) {
-      user = db.users.create({
-        name: profile.displayName,
-        email: profile.emails?.[0]?.value || '',
-        password: '',
-        google_id: profile.id,
-        role: 'user',
-        avatar: profile.displayName.charAt(0).toUpperCase(),
-        plan: 'free'
-      });
+function registerGoogleStrategy() {
+  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    if (!passport._strategies || !passport._strategies.google) {
+      passport.use(new GoogleStrategy({
+        clientID: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        proxy: true
+      }, (accessToken, refreshToken, profile, done) => {
+        let user = db.users.findByEmail(profile.emails?.[0]?.value || '');
+        const isNew = !user;
+        if (!user) {
+          user = db.users.create({
+            name: profile.displayName,
+            email: profile.emails?.[0]?.value || '',
+            password: '',
+            google_id: profile.id,
+            role: 'user',
+            avatar: profile.displayName.charAt(0).toUpperCase(),
+            plan: 'free'
+          });
+        }
+        user._isNew = isNew;
+        return done(null, user);
+      }));
     }
-    user._isNew = isNew;
-    return done(null, user);
-  }));
+  }
 }
+
+// Register at module load (for local dev / non-Workers)
+registerGoogleStrategy();
 
 // Resolve the public base URL (no trailing slash) for OAuth callbacks.
 // Prefers an explicit env override (works on Cloudflare Workers via APP_URL),
@@ -177,6 +184,7 @@ router.post('/choose-plan', (req, res) => {
 
 // ===== GOOGLE OAUTH =====
 router.get('/google', (req, res, next) => {
+  registerGoogleStrategy();
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
     return res.redirect('/auth/login?error=google_not_configured');
   }
