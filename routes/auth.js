@@ -37,9 +37,12 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 // Resolve the public base URL (no trailing slash) for OAuth callbacks.
-// Prefers an explicit env override, then Vercel's auto-set production URL,
-// then falls back to the production deployment.
+// Prefers an explicit env override (works on Cloudflare Workers via APP_URL),
+// then Vercel's auto-set production URL, then falls back to the production deployment.
 function getBaseURL() {
+  if (process.env.APP_URL || process.env.PUBLIC_APP_URL) {
+    return (process.env.APP_URL || process.env.PUBLIC_APP_URL).replace(/\/+$/, '');
+  }
   if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, '');
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
       /^[a-z0-9.-]+$/i.test(process.env.VERCEL_PROJECT_PRODUCTION_URL)) {
