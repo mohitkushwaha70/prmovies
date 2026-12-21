@@ -184,49 +184,94 @@ router.post('/choose-plan', (req, res) => {
 });
 
 // ===== GOOGLE OAUTH =====
-router.get('/google', (req, res, next) => {
-  registerGoogleStrategy();
+router.get('/google', (req, res) => {
   if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
     return res.redirect('/auth/login?error=google_not_configured');
   }
-  const callbackURL = getBaseURL() + '/auth/google/callback';
-  passport.authenticate('google', { scope: ['profile', 'email'], callbackURL })(req, res, next);
+  const params = new URLSearchParams({
+    client_id: envBridge.GOOGLE_CLIENT_ID,
+    redirect_uri: getBaseURL() + '/auth/google/callback',
+    scope: 'openid profile email',
+    response_type: 'code',
+    access_type: 'offline',
+    prompt: 'consent'
+  });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 });
 
-router.get('/google/callback', (req, res, next) => {
-  registerGoogleStrategy();
-  if (!envBridge.GOOGLE_CLIENT_ID || !envBridge.GOOGLE_CLIENT_SECRET) {
-    return res.redirect('/auth/login?error=google_not_configured');
+router.get('/google/callback', async (req, res) => {
+  const { code, error } = req.query;
+
+  if (error || !code) {
+    return res.redirect('/auth/login?error=oauth_error');
   }
-  const callbackURL = getBaseURL() + '/auth/google/callback';
-  passport.authenticate('google', { failureRedirect: '/auth/login', callbackURL })(req, res, (err, user, info) => {
-    if (err) {
-      console.error('[Google OAuth callback] Error:', err.message);
-      return res.redirect('/auth/login?error=oauth_error');
-    }
-    if (!user) {
-      return res.redirect('/auth/login?error=oauth_error');
-    }
 
-    db.users.updateLastActive(user.id);
-
-    logActivity('login', `${user.name} (${user.email}) logged in via Google`, user.id, {
-      ip: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown',
-      userAgent: req.headers['user-agent'] || 'unknown',
-      email: user.email,
-      role: user.role,
-      provider: 'google',
+  try {
+    // Exchange authorization code for access token
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: envBridge.GOOGLE_CLIENT_ID,
+        client_secret: envBridge.GOOGLE_CLIENT_SECRET,
+        redirect_uri: getBaseURL() + '/auth/google/callback',
+        grant_type: 'authorization_code'
+      })
     });
 
-    syncUser(user);
+    if (!tokenResponse.ok) {
+      console.error('[Google OAuth] Token exchange failed:', tokenResponse.status, await tokenResponse.text());
+      return res.redirect('/auth/login?error=oauth_error');
+    }
 
+    const tokens = await tokenResponse.json();
+
+    // Get user profile from Google
+    const profileResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+      headers: { Authorization: `Bearer ${tokens.access_token}` }
+    });
+
+    if (!profileResponse.ok) {
+      console.error('[Google OAuth] Userinfo fetch failed:', profileResponse.status);
+      return res.redirect('/auth/login?error=oauth_error');
+    }
+
+    const profile = await profileResponse.json();
+
+    // Find or create user
+    let user = db.users.findByEmail(profile.email);
+    const isNew = !user;
+
+    if (!user) {
+      user = db.users.create({
+        name: profile.name,
+        email: profile.email,
+        password: '',
+        google_id: profile.id,
+        role: 'user',
+        avatar: profile.picture || profile.name.charAt(0).toUpperCase(),
+        plan: 'free'
+      });
+    }
+
+    user._isNew = isNew;
+
+    // Set session
     req.session.user = {
       id: user.id, name: user.name, email: user.email,
       role: user.role, avatar: user.avatar, plan: user.plan,
       plan_chosen: user.plan_chosen || 0
     };
+
+    // Sync to MongoDB
+    syncUser(user);
+
     res.redirect(user._isNew || !user.plan_chosen ? '/auth/choose-plan' : '/');
-  });
+  } catch (err) {
+    console.error('[Google OAuth] Error:', err.message);
+    return res.redirect('/auth/login?error=oauth_error');
+  }
 });
 
 // ===== LOGOUT =====
