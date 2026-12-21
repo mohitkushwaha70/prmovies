@@ -1,9 +1,15 @@
 {
-  "name": "streamx",
+  "name": "prmovies",
   "main": "worker.js",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
   "find_additional_modules": true,
+  "d1_databases": [
+    {
+      "database_name": "prmovies_db",
+      "binding": "DB"
+    }
+  ],
   "rules": [
     {
       "type": "Text",

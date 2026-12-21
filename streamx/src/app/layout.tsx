@@ -10,25 +10,25 @@ const geist = Geist({
 
 export const metadata: Metadata = {
   title: {
-    default: 'StreamX - Watch Movies, Series & Anime',
-    template: '%s | StreamX',
+    default: 'PrMovies - Watch Movies, Series & Anime',
+    template: '%s | PrMovies',
   },
   description:
-    'StreamX is your premium destination for movies, TV series, and anime. Watch unlimited content in HD and 4K quality.',
+    'PrMovies is your premium destination for movies, TV series, and anime. Watch unlimited content in HD and 4K quality.',
   keywords: ['streaming', 'movies', 'tv series', 'anime', 'watch online', 'streaming platform'],
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    siteName: 'StreamX',
-    title: 'StreamX - Watch Movies, Series & Anime',
+    siteName: 'PrMovies',
+    title: 'PrMovies - Watch Movies, Series & Anime',
     description:
-      'StreamX is your premium destination for movies, TV series, and anime. Watch unlimited content in HD and 4K quality.',
+      'PrMovies is your premium destination for movies, TV series, and anime. Watch unlimited content in HD and 4K quality.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'StreamX - Watch Movies, Series & Anime',
+    title: 'PrMovies - Watch Movies, Series & Anime',
     description:
-      'StreamX is your premium destination for movies, TV series, and anime.',
+      'PrMovies is your premium destination for movies, TV series and anime.',
   },
   robots: {
     index: true,
