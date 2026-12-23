@@ -9,7 +9,7 @@ async function main() {
   const adminPassword = await bcrypt.hash(process.env.ADMIN_PASSWORD || 'changeme', 12);
 
   const existing = await prisma.user.findUnique({
-    where: { email: 'admin@streamx.com' },
+    where: { email: 'admin@prmovies.com' },
   });
 
   if (existing) {
@@ -22,19 +22,19 @@ async function main() {
     await prisma.user.create({
       data: {
         name: 'Admin',
-        email: 'admin@streamx.com',
+        email: 'admin@prmovies.com',
         password: adminPassword,
         role: 'ADMIN',
         plan: 'PREMIUM',
       },
     });
-    console.log('Admin user created: admin@streamx.com');
+    console.log('Admin user created: admin@prmovies.com');
   }
 
   const settings = [
-    { key: 'site_name', value: 'StreamX' },
+    { key: 'site_name', value: 'PrMovies' },
     { key: 'site_tagline', value: 'Your Premium Streaming Platform' },
-    { key: 'footer_text', value: 'StreamX - Watch movies, TV shows, and anime.' },
+    { key: 'footer_text', value: 'PrMovies - Watch movies, TV shows, and anime.' },
   ];
 
   for (const s of settings) {

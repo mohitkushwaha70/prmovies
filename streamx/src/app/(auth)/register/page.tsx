@@ -45,7 +45,7 @@ export default function RegisterPage() {
   return (
     <>
       <h2 className="mb-1 text-xl font-bold text-white">Create an account</h2>
-      <p className="mb-6 text-sm text-muted">Join StreamX and start watching</p>
+      <p className="mb-6 text-sm text-muted">Join PrMovies and start watching</p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (

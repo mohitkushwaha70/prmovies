@@ -14,7 +14,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const token = req.cookies.get('streamx_token')?.value;
+  const token = req.cookies.get('prmovies_token')?.value;
   const user = token ? await verifyToken(token) : null;
 
   if (pathname.startsWith('/admin') || pathname.startsWith('/api/admin')) {

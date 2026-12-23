@@ -88,7 +88,7 @@ app.use(express.static(PUBLIC_DIR, { maxAge: '30d', etag: true, immutable: true 
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(express.json({ limit: '5mb' }));
 app.use(cookieParser());
-const SESSION_SECRET = process.env.SESSION_SECRET || process.env.session_secret || 'streamx_internal_secret_2026';
+const SESSION_SECRET = process.env.SESSION_SECRET || process.env.session_secret || 'prmovies_internal_secret_2026';
 const MongoStore = require('connect-mongo');
 const _Store = MongoStore.MongoStore || MongoStore;
 const MongoURL = process.env.MONGODB_URI || process.env.MONGO_URL || '';
@@ -260,7 +260,7 @@ if (IS_VERCEL) {
   // called synchronously while the module is evaluated. DB init still runs
   // lazily per request via the ensureInit() middleware above.
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`streamX running on port ${PORT} (Cloudflare Workers)`);
+    console.log(`PrMovies running on port ${PORT} (Cloudflare Workers)`);
   }).on('error', (err) => {
     console.error('Server error:', err.message);
   });
@@ -270,7 +270,7 @@ if (IS_VERCEL) {
 
     function listen(port) {
       const server = app.listen(port, '0.0.0.0', () => {
-        console.log(`streamX running on port ${port}`);
+        console.log(`PrMovies running on port ${port}`);
       });
       server.on('error', (err) => {
         if (err.code === 'EADDRINUSE') {
@@ -282,7 +282,7 @@ if (IS_VERCEL) {
       });
 
       // Self-ping keepalive — only for Render (disabled on Vercel)
-      const selfUrl = process.env.SELF_URL || `https://streamx-tnhr.onrender.com`;
+      const selfUrl = process.env.SELF_URL || `https://prmovies-tnhr.onrender.com`;
       const pingInterval = parseInt(process.env.PING_INTERVAL || '600000', 10); // 10 min
       if (process.env.DISABLE_SELF_PING !== 'true') {
         const http = selfUrl.startsWith('https:') ? require('https') : require('http');

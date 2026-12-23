@@ -236,7 +236,7 @@ export default function SearchContent() {
             <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-surface">
               <Search className="h-8 w-8 text-muted" />
             </div>
-            <p className="text-lg font-medium text-white">Search StreamX</p>
+            <p className="text-lg font-medium text-white">Search PrMovies</p>
             <p className="mt-2 text-sm text-muted">Find your favorite movies, TV shows, and anime</p>
           </div>
         )}

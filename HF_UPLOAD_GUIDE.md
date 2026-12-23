@@ -4,7 +4,7 @@
 
 1. https://huggingface.co/new-space pe jao
 2. Fill karo:
-   - **Space name**: `streamx-videos` (ya koi bhi naam)
+   - **Space name**: `prmovies-videos` (ya koi bhi naam)
    - **License**: Choose any (MIT ya Apache 2.0)
    - **SDK**: **Static** select karo
    - **Visibility**: **Private** rakho (sirf tum access kar sako)
@@ -28,8 +28,8 @@ pip install huggingface_hub
 huggingface-cli login
 
 # Clone your space
-git clone https://huggingface.co/spaces/YOUR_USERNAME/streamx-videos
-cd streamx-videos
+git clone https://huggingface.co/spaces/YOUR_USERNAME/prmovies-videos
+cd prmovies-videos
 
 # Videos ko organize karo (folders banao)
 mkdir -p movies series
@@ -51,10 +51,10 @@ git push
 pip install huggingface_hub
 
 # Upload single file
-huggingface-cli upload YOUR_USERNAME/streamx-videos ./movie.mp4 movies/movie.mp4
+huggingface-cli upload YOUR_USERNAME/prmovies-videos ./movie.mp4 movies/movie.mp4
 
 # Upload folder
-huggingface-cli upload YOUR_USERNAME/streamx-videos ./my_videos/ movies/ --repo-type space
+huggingface-cli upload YOUR_USERNAME/prmovies-videos ./my_videos/ movies/ --repo-type space
 ```
 
 ## Step 3: Direct URLs Ka Format
@@ -62,13 +62,13 @@ huggingface-cli upload YOUR_USERNAME/streamx-videos ./my_videos/ movies/ --repo-
 Jab videos upload ho jayein, direct URL aisa hoga:
 
 ```
-https://YOUR_USERNAME-streamx-videos.hf.space/files/movies/movie1.mp4
+https://YOUR_USERNAME-prmovies-videos.hf.space/files/movies/movie1.mp4
 ```
 
 Ya agar Space Static hai to:
 
 ```
-https://YOUR_USERNAME-streamx-videos.hf.space/movies/movie1.mp4
+https://YOUR_USERNAME-prmovies-videos.hf.space/movies/movie1.mp4
 ```
 
 ## Step 4: App me Configure Karo
@@ -80,8 +80,8 @@ https://YOUR_USERNAME-streamx-videos.hf.space/movies/movie1.mp4
   "1339713": {
     "title": "Obsession",
     "sources": {
-      "1080p": "https://YOUR_USERNAME-streamx-videos.hf.space/files/movies/obsession-1080p.mp4",
-      "720p": "https://YOUR_USERNAME-streamx-videos.hf.space/files/movies/obsession-720p.mp4"
+      "1080p": "https://YOUR_USERNAME-prmovies-videos.hf.space/files/movies/obsession-1080p.mp4",
+      "720p": "https://YOUR_USERNAME-prmovies-videos.hf.space/files/movies/obsession-720p.mp4"
     }
   }
 }
@@ -93,5 +93,5 @@ Render Dashboard → Environment → Naya variable:
 
 ```
 KEY: VIDEO_STORAGE_BASE
-VALUE: https://YOUR_USERNAME-streamx-videos.hf.space/files
+VALUE: https://YOUR_USERNAME-prmovies-videos.hf.space/files
 ```

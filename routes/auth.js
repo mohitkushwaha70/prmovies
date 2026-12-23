@@ -60,7 +60,7 @@ function getBaseURL() {
       /^[a-z0-9.-]+$/i.test(process.env.VERCEL_URL)) {
     return 'https://' + process.env.VERCEL_URL.replace(/^https?:\/\//, '');
   }
-  return 'https://streamx-two-ruby.vercel.app';
+  return 'https://prmovies.us.ci';
 }
 
 // ===== LOGIN =====

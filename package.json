@@ -1,5 +1,5 @@
 {
-  "name": "streamx",
+  "name": "prmovies",
   "version": "1.0.0",
   "main": "server.js",
   "engines": {
@@ -29,5 +29,5 @@
   "overrides": {
     "iconv-lite": "^0.6.3"
   },
-  "description": "StreamX OTT Platform"
+  "description": "PrMovies OTT Platform"
 }

@@ -97,7 +97,7 @@ export default function AdminSettingsPage() {
               value={form.siteName}
               onChange={(e) => setForm((p) => ({ ...p, siteName: e.target.value }))}
               className="w-full px-4 py-2.5 bg-background border border-border rounded-lg text-sm text-white placeholder:text-muted focus:outline-none focus:border-[#e50914] transition-colors"
-              placeholder="StreamX"
+              placeholder="PrMovies"
             />
           </div>
 
@@ -136,7 +136,7 @@ export default function AdminSettingsPage() {
               value={form.footerText}
               onChange={(e) => setForm((p) => ({ ...p, footerText: e.target.value }))}
               className="w-full px-4 py-2.5 bg-background border border-border rounded-lg text-sm text-white placeholder:text-muted focus:outline-none focus:border-[#e50914] transition-colors resize-none"
-              placeholder="© 2024 StreamX. All rights reserved."
+              placeholder="© 2024 PrMovies. All rights reserved."
             />
           </div>
         </div>
@@ -145,11 +145,11 @@ export default function AdminSettingsPage() {
         <div className="p-5 bg-background rounded-xl border border-border space-y-3">
           <h3 className="text-sm font-medium text-muted">Preview</h3>
           <div className="space-y-2">
-            <p className="text-xl font-bold text-[#e50914]">{form.siteName || 'StreamX'}</p>
+            <p className="text-xl font-bold text-[#e50914]">{form.siteName || 'PrMovies'}</p>
             <p className="text-sm text-muted">{form.tagline || 'Your tagline here'}</p>
           </div>
           <div className="pt-3 border-t border-border mt-3">
-            <p className="text-xs text-muted">{form.footerText || '© 2024 StreamX'}</p>
+            <p className="text-xs text-muted">{form.footerText || '© 2024 PrMovies'}</p>
           </div>
         </div>
 

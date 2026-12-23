@@ -1,4 +1,4 @@
-# StreamX — Premium OTT Platform
+# PrMovies — Premium OTT Platform
 
 A Netflix/JioHotstar-quality streaming platform built with Next.js 16, TypeScript, Tailwind CSS, Prisma ORM, and PostgreSQL.
 
@@ -63,7 +63,7 @@ A Netflix/JioHotstar-quality streaming platform built with Next.js 16, TypeScrip
 
 ```bash
 # Clone and install
-cd streamx
+cd prmovies
 npm install
 
 # Set up environment
@@ -88,13 +88,13 @@ npm run dev
 | `DATABASE_URL` | PostgreSQL connection string |
 | `JWT_SECRET` | Secret for JWT signing (min 32 chars) |
 | `HF_TOKEN` | HuggingFace API token |
-| `HF_BUCKET` | HuggingFace repo ID (e.g. `user/streamx-storage`) |
+| `HF_BUCKET` | HuggingFace repo ID (e.g. `user/prmovies-storage`) |
 | `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name (optional) |
 | `CLOUDINARY_API_KEY` | Cloudinary API key (optional) |
 | `CLOUDINARY_API_SECRET` | Cloudinary API secret (optional) |
 
 ### Default Admin
-- Email: `admin@streamx.com`
+- Email: `admin@prmovies.com`
 - Password: `admin123`
 
 ## Deployment
@@ -118,7 +118,7 @@ npm run dev
 ## Project Structure
 
 ```
-streamx/
+prmovies/
 ├── prisma/
 │   ├── schema.prisma      # Database schema
 │   └── seed.ts             # Seed script

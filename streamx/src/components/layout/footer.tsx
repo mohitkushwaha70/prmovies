@@ -75,7 +75,7 @@ export function Footer() {
 
         <div className="mt-10 border-t border-border pt-6">
           <p className="text-center text-xs text-muted">
-            &copy; {new Date().getFullYear()} StreamX. All rights reserved. Content is for demonstration purposes only.
+            &copy; {new Date().getFullYear()} PrMovies. All rights reserved. Content is for demonstration purposes only.
           </p>
         </div>
       </div>

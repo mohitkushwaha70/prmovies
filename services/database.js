@@ -188,7 +188,7 @@ function computeNextIds() {
 function nextId(key) { return _nextId[key]++; }
 
 function seedAdmin() {
-  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@streamx.com').toLowerCase();
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@prmovies.com').toLowerCase();
   const adminPass = process.env.ADMIN_PASSWORD || 'mohit8287819409.0';
   const existing = mem.users.find(u => u.email && u.email.toLowerCase() === adminEmail);
   if (existing) {

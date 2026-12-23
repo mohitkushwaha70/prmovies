@@ -21,7 +21,7 @@ async function getDb() {
         socketTimeoutMS: 30000,
       });
       await client.connect();
-      _db = client.db('streamx');
+      _db = client.db('prmovies');
       _connected = true;
       console.log('[MongoDB] Connected');
     } catch (err) {

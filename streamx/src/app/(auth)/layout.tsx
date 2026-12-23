@@ -16,7 +16,7 @@ export default function AuthLayout({
       <div className="relative z-10 w-full max-w-md">
         <div className="mb-8 flex justify-center">
           <Link href="/">
-            <Image src="/images/logo.png" alt="StreamX" width={120} height={48} className="h-12 w-auto" priority />
+            <Image src="/images/logo.png" alt="PrMovies" width={120} height={48} className="h-12 w-auto" priority />
           </Link>
         </div>
 

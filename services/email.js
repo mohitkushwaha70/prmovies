@@ -26,8 +26,8 @@ function getTransporter() {
 
 async function sendOTP(email, code, purpose = 'login') {
   const subject = purpose === 'login'
-    ? 'streamX — Your Login OTP'
-    : 'streamX — Your Verification OTP';
+    ? 'PrMovies — Your Login OTP'
+    : 'PrMovies — Your Verification OTP';
 
   const html = `
     <div style="max-width:480px;margin:0 auto;font-family:Arial,sans-serif;background:#1a1a2e;color:#fff;border-radius:16px;overflow:hidden;">
@@ -56,7 +56,7 @@ async function sendOTP(email, code, purpose = 'login') {
 
   try {
     await transport.sendMail({
-      from: process.env.SMTP_FROM || `"streamX" <${process.env.SMTP_USER}>`,
+      from: process.env.SMTP_FROM || `"PrMovies" <${process.env.SMTP_USER}>`,
       to: email,
       subject,
       html,

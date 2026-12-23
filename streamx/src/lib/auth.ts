@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import bcrypt from 'bcryptjs';
 
 const SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'fallback-secret');
-const COOKIE_NAME = 'streamx_token';
+const COOKIE_NAME = 'prmovies_token';
 
 export interface JWTPayload {
   userId: string;

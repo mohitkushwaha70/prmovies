@@ -64,7 +64,7 @@ export function Header() {
           <Link href="/" className="flex items-center gap-2 text-xl font-bold tracking-tight">
             <Image
               src="/images/logo.png"
-              alt="StreamX"
+              alt="PrMovies"
               width={40}
               height={40}
               className="h-9 w-auto"

@@ -49,7 +49,7 @@ export default function LoginPage() {
   return (
     <>
       <h2 className="mb-1 text-xl font-bold text-white">Welcome back</h2>
-      <p className="mb-6 text-sm text-muted">Sign in to your StreamX account</p>
+      <p className="mb-6 text-sm text-muted">Sign in to your PrMovies account</p>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (

@@ -7,7 +7,7 @@ let movies = [];
 let series = [];
 
 let users = [
-  { id: 1, name: "Admin", email: "admin@streamx.com", password: "$2a$10$2Sy/ikC7QwA8f3/y0oS0MeCtZFP/tWIg9QtrDeM47DQCwiXEDX.zy", role: "admin", avatar: "A", plan: "premium", joinedAt: new Date('2025-01-15'), lastActive: new Date(), watchTime: 0, devices: 1 }
+  { id: 1, name: "Admin", email: "admin@prmovies.com", password: "$2a$10$2Sy/ikC7QwA8f3/y0oS0MeCtZFP/tWIg9QtrDeM47DQCwiXEDX.zy", role: "admin", avatar: "A", plan: "premium", joinedAt: new Date('2025-01-15'), lastActive: new Date(), watchTime: 0, devices: 1 }
 ];
 
 let payments = [];

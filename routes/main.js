@@ -15,7 +15,7 @@ router.get('/', (req, res) => {
         backdrop: m.backdrop || (m.poster ? m.poster : ''),
         inWatchlist: req.session.user ? db.watchlist.has(req.session.user.id, m.id, 'watchlist') : false,
       }))
-    : [{ id: '', title: 'streamX', genre: '', year: 2026, rating: 0, duration: '', description: 'Your favorite streaming platform.', poster: '', backdrop: '', premium: false }];
+    : [{ id: '', title: 'PrMovies', genre: '', year: 2026, rating: 0, duration: '', description: 'Your favorite streaming platform.', poster: '', backdrop: '', premium: false }];
 
   const trending = allMovies.slice(0, 10);
   const newReleases = allMovies.filter(m => m.badge === 'new').slice(0, 8);

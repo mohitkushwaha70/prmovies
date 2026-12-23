@@ -60,7 +60,7 @@ export default function AdminDashboard() {
           { id: '2', type: 'user', message: 'User "john@example.com" registered', timestamp: new Date(Date.now() - 7200000).toISOString() },
           { id: '3', type: 'sync', message: 'HuggingFace sync completed: 12 new files', timestamp: new Date(Date.now() - 10800000).toISOString() },
           { id: '4', type: 'content', message: 'Episode updated: "S2 E5 - The Finale"', timestamp: new Date(Date.now() - 14400000).toISOString() },
-          { id: '5', type: 'user', message: 'User "admin@streamx.com" updated settings', timestamp: new Date(Date.now() - 18000000).toISOString() },
+          { id: '5', type: 'user', message: 'User "admin@prmovies.com" updated settings', timestamp: new Date(Date.now() - 18000000).toISOString() },
         ]);
       } catch {
         // silent

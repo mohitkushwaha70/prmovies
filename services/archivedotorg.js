@@ -22,7 +22,7 @@ async function fetchPopularMovies(rows = 30) {
   try {
     const res = await fetch(`${ARCHIVE_SEARCH}?${params}`, {
       signal: AbortSignal.timeout(15000),
-      headers: { 'User-Agent': 'StreamX/1.0' }
+      headers: { 'User-Agent': 'PrMovies/1.0' }
     });
     if (!res.ok) throw new Error(`Archive.org ${res.status}`);
     const data = await res.json();
@@ -55,7 +55,7 @@ async function getMovieDetails(identifier) {
   try {
     const res = await fetch(`${ARCHIVE_META}/${identifier}`, {
       signal: AbortSignal.timeout(10000),
-      headers: { 'User-Agent': 'StreamX/1.0' }
+      headers: { 'User-Agent': 'PrMovies/1.0' }
     });
     if (!res.ok) throw new Error(`Archive.org meta ${res.status}`);
     const data = await res.json();
@@ -117,7 +117,7 @@ async function searchMovies(query, rows = 20) {
   try {
     const res = await fetch(`${ARCHIVE_SEARCH}?${params}`, {
       signal: AbortSignal.timeout(10000),
-      headers: { 'User-Agent': 'StreamX/1.0' }
+      headers: { 'User-Agent': 'PrMovies/1.0' }
     });
     if (!res.ok) throw new Error(`Archive.org ${res.status}`);
     const data = await res.json();
