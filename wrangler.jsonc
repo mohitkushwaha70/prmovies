@@ -6,8 +6,9 @@
   "find_additional_modules": true,
   "d1_databases": [
     {
+      "binding": "DB",
       "database_name": "prmovies_db",
-      "binding": "DB"
+      "database_id": "6b622c4b-23de-4226-a9b9-7214a7815457"
     }
   ],
   "rules": [
