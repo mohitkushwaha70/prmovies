@@ -99,7 +99,7 @@
   <!-- Top specular highlight - premium shine -->
   <ellipse cx="460" cy="320" rx="120" ry="30" fill="white" opacity="0.1" transform="rotate(-15 460 320)"/>
 
-  <!-- Small "X" mark for StreamX branding -->
+  <!-- Small "X" mark for PrMovies branding -->
   <g transform="translate(512,512)" opacity="0">
     <!-- Hidden - user can add if desired -->
   </g>
